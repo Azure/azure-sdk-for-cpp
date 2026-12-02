@@ -101,11 +101,13 @@ namespace Azure { namespace Messaging { namespace EventHubs { namespace _detail 
     return EventHubsException{failure.what()};
   }
 
-  // The service keeps the link attached when it rejects an oversized transfer. Every
-  // other failure can mean a dead link, session, or connection.
+  // The service keeps the link attached when it rejects an oversized transfer or reports
+  // that it is busy. Every other failure can mean a dead link, session, or connection.
   inline bool ShouldInvalidateSender(EventHubsException const& exception)
   {
-    return exception.ErrorCondition != "amqp:link:message-size-exceeded";
+    using Azure::Core::Amqp::Models::_internal::AmqpErrorCondition;
+    return exception.ErrorCondition != AmqpErrorCondition::LinkPayloadSizeExceeded.ToString()
+        && exception.ErrorCondition != AmqpErrorCondition::ServerBusyError.ToString();
   }
 
   // A rebuild starts after the last delivered offset, so the caller sees no duplicate

@@ -105,6 +105,12 @@ TEST_F(ReattachPolicyTest, KeepTheSenderOnAMessageSizeRejection)
       ExceptionFor("amqp:link:message-size-exceeded", false)));
 }
 
+TEST_F(ReattachPolicyTest, KeepTheSenderOnAServerBusyCondition)
+{
+  EXPECT_FALSE(EventHubsDetail::ShouldInvalidateSender(
+      ExceptionFor("com.microsoft:server-busy", true)));
+}
+
 TEST_F(ReattachPolicyTest, DiscardTheSenderOnEveryOtherFailure)
 {
   EXPECT_TRUE(
