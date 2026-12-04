@@ -9,6 +9,7 @@
 ### Bugs Fixed
 
 - [[#7333]](https://github.com/Azure/azure-sdk-for-cpp/issues/7333) `ProducerClient::Send` now keeps the cached sender and link when the service reports a `com.microsoft:server-busy` rejection. The service reports that condition on the disposition of the transfer and it keeps the link attached, so the retry reuses the same link instead of paying a full attach round trip.
+- [[#6821]](https://github.com/Azure/azure-sdk-for-cpp/issues/6821) `ProcessorPartitionClient::UpdateCheckpoint` now stores the offset of the event in the checkpoint. It previously stored an empty offset. If the event has no offset, the checkpoint offset now stays unset, and the process no longer aborts.
 
 ### Other Changes
 

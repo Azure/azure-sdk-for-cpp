@@ -82,11 +82,6 @@ namespace Azure { namespace Messaging { namespace EventHubs {
     {
       sequenceNumber = eventData->SequenceNumber.Value();
     }
-    std::string offset{};
-    if (!eventData->Offset.HasValue())
-    {
-      offset = eventData->Offset.Value();
-    }
 
     Models::Checkpoint checkpoint;
     checkpoint.ConsumerGroup = m_consumerClientDetails.ConsumerGroup;
@@ -94,7 +89,7 @@ namespace Azure { namespace Messaging { namespace EventHubs {
     checkpoint.PartitionId = m_partitionId;
     checkpoint.EventHubName = m_consumerClientDetails.EventHubName;
     checkpoint.SequenceNumber = sequenceNumber;
-    checkpoint.Offset = offset;
+    checkpoint.Offset = eventData->Offset;
     m_checkpointStore->UpdateCheckpoint(checkpoint, context);
   }
 
