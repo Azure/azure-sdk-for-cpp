@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-#include "azure/storage/files/shares/rest_client.hpp"
+#include "azure/storage/files/shares/share_options.hpp"
 #include "test/ut/test_base.hpp"
 
 namespace Azure { namespace Storage { namespace Test {

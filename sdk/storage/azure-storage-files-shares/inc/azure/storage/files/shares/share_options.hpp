@@ -3,25 +3,485 @@
 
 #pragma once
 
-#include "azure/storage/files/shares/rest_client.hpp"
+#include "azure/storage/files/shares/dll_import_export.hpp"
 
+#include <azure/core/datetime.hpp>
+#include <azure/core/etag.hpp>
 #include <azure/core/internal/client_options.hpp>
 #include <azure/core/internal/extendable_enumeration.hpp>
 #include <azure/core/nullable.hpp>
 #include <azure/core/url.hpp>
 #include <azure/storage/common/access_conditions.hpp>
 #include <azure/storage/common/internal/concurrent_transfer.hpp>
+#include <azure/storage/common/storage_common.hpp>
 
 #include <algorithm>
+#include <cstdint>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 /* cSpell:ignore dacl */
 
 namespace Azure { namespace Storage { namespace Files { namespace Shares {
+  namespace _detail {
+    /**
+     * The version used for the operations to Azure storage services.
+     */
+    constexpr static const char* ApiVersion = "2027-03-07";
+  } // namespace _detail
 
   namespace Models {
+    /**
+     * @brief Valid value is backup.
+     */
+    class ShareTokenIntent final : public Core::_internal::ExtendableEnumeration<ShareTokenIntent> {
+    public:
+      /** Constructs a new ShareTokenIntent instance */
+      ShareTokenIntent() = default;
+      /** Constructs a new ShareTokenIntent from a string. */
+      explicit ShareTokenIntent(std::string value) : ExtendableEnumeration(std::move(value)) {}
+
+      /** Constant value of type ShareTokenIntent: Backup */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static ShareTokenIntent Backup;
+    };
+
+    /**
+     * @brief Specifies the access tier of the share.
+     */
+    class AccessTier final : public Core::_internal::ExtendableEnumeration<AccessTier> {
+    public:
+      /** Constructs a new AccessTier instance */
+      AccessTier() = default;
+      /** Constructs a new AccessTier from a string. */
+      explicit AccessTier(std::string value) : ExtendableEnumeration(std::move(value)) {}
+
+      /** Constant value of type AccessTier: TransactionOptimized */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static AccessTier TransactionOptimized;
+      /** Constant value of type AccessTier: Hot */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static AccessTier Hot;
+      /** Constant value of type AccessTier: Cool */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static AccessTier Cool;
+      /** Constant value of type AccessTier: Premium */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static AccessTier Premium;
+    };
+
+    /**
+     * @brief The protocols that have been enabled on the share.
+     */
+    class ShareProtocols final : public Core::_internal::ExtendableEnumeration<ShareProtocols> {
+    public:
+      /** Constructs a new ShareProtocols instance */
+      ShareProtocols() = default;
+      /** Constructs a new ShareProtocols from a string. */
+      explicit ShareProtocols(std::string value) : ExtendableEnumeration(std::move(value)) {}
+
+      /** Constant value of type ShareProtocols: Smb */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static ShareProtocols Smb;
+      /** Constant value of type ShareProtocols: Nfs */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static ShareProtocols Nfs;
+    };
+
+    /**
+     * @brief Root squash to set on the share.  Only valid for NFS shares.
+     */
+    class ShareRootSquash final : public Core::_internal::ExtendableEnumeration<ShareRootSquash> {
+    public:
+      /** Constructs a new ShareRootSquash instance */
+      ShareRootSquash() = default;
+      /** Constructs a new ShareRootSquash from a string. */
+      explicit ShareRootSquash(std::string value) : ExtendableEnumeration(std::move(value)) {}
+
+      /** Constant value of type ShareRootSquash: NoRootSquash */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static ShareRootSquash NoRootSquash;
+      /** Constant value of type ShareRootSquash: RootSquash */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static ShareRootSquash RootSquash;
+      /** Constant value of type ShareRootSquash: AllSquash */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static ShareRootSquash AllSquash;
+    };
+
+    /**
+     * @brief Include this parameter to specify one or more datasets to include in the response.
+     */
+    enum class ListSharesIncludeFlags
+    {
+      None = 0,
+      Snapshots = 1,
+      Metadata = 2,
+      Deleted = 4,
+    };
+
+    /**
+     * @brief Combines two ListSharesIncludeFlags values.
+     */
+    inline ListSharesIncludeFlags operator|(ListSharesIncludeFlags lhs, ListSharesIncludeFlags rhs)
+    {
+      using type = std::underlying_type_t<ListSharesIncludeFlags>;
+      return static_cast<ListSharesIncludeFlags>(static_cast<type>(lhs) | static_cast<type>(rhs));
+    }
+
+    /**
+     * @brief Combines another ListSharesIncludeFlags value into this flag set.
+     */
+    inline ListSharesIncludeFlags& operator|=(
+        ListSharesIncludeFlags& lhs,
+        ListSharesIncludeFlags rhs)
+    {
+      lhs = lhs | rhs;
+      return lhs;
+    }
+
+    /**
+     * @brief Intersects two ListSharesIncludeFlags values.
+     */
+    inline ListSharesIncludeFlags operator&(ListSharesIncludeFlags lhs, ListSharesIncludeFlags rhs)
+    {
+      using type = std::underlying_type_t<ListSharesIncludeFlags>;
+      return static_cast<ListSharesIncludeFlags>(static_cast<type>(lhs) & static_cast<type>(rhs));
+    }
+
+    /**
+     * @brief Intersects this flag set with another ListSharesIncludeFlags value.
+     */
+    inline ListSharesIncludeFlags& operator&=(
+        ListSharesIncludeFlags& lhs,
+        ListSharesIncludeFlags rhs)
+    {
+      lhs = lhs & rhs;
+      return lhs;
+    }
+
+    /**
+     * @brief Specifies the option include to delete the base share and all of its snapshots.
+     */
+    class DeleteSnapshotsOption final
+        : public Core::_internal::ExtendableEnumeration<DeleteSnapshotsOption> {
+    public:
+      /** Constructs a new DeleteSnapshotsOption instance */
+      DeleteSnapshotsOption() = default;
+      /** Constructs a new DeleteSnapshotsOption from a string. */
+      explicit DeleteSnapshotsOption(std::string value) : ExtendableEnumeration(std::move(value)) {}
+
+      /** Constant value of type DeleteSnapshotsOption: Include */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static DeleteSnapshotsOption Include;
+    };
+
+    /**
+     * @brief Optional. Available for version 2023-06-01 and later. Specifies the format in which
+     * the permission is returned. Acceptable values are SDDL or binary. If
+     * x-ms-file-permission-format is unspecified or explicitly set to SDDL, the permission is
+     * returned in SDDL format. If x-ms-file-permission-format is explicitly set to binary, the
+     * permission is returned as a base64 string representing the binary encoding of the permission.
+     */
+    class FilePermissionFormat final
+        : public Core::_internal::ExtendableEnumeration<FilePermissionFormat> {
+    public:
+      /** Constructs a new FilePermissionFormat instance */
+      FilePermissionFormat() = default;
+      /** Constructs a new FilePermissionFormat from a string. */
+      explicit FilePermissionFormat(std::string value) : ExtendableEnumeration(std::move(value)) {}
+
+      /** Constant value of type FilePermissionFormat: Sddl */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static FilePermissionFormat Sddl;
+      /** Constant value of type FilePermissionFormat: Binary */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static FilePermissionFormat Binary;
+    };
+
+    /**
+     * @brief Attributes for a file or directory.
+     */
+    class FileAttributes final {
+    public:
+      /** Constructs a new FileAttributes instance. */
+      FileAttributes() = default;
+      /** Constructs a new FileAttributes from a string. */
+      explicit FileAttributes(const std::string& value);
+      /** Compares with another FileAttributes. */
+      bool operator==(const FileAttributes& other) const { return m_value == other.m_value; }
+      /** Compares with another FileAttributes. */
+      bool operator!=(const FileAttributes& other) const { return !(*this == other); }
+      /** Converts this instance to its string representation. */
+      std::string ToString() const;
+      /** Returns the values as an array.*/
+      const std::vector<std::string>& GetValues() const { return m_value; }
+      /** Bitwise OR of two instances. */
+      FileAttributes operator|(const FileAttributes& other) const;
+      /** Bitwise AND of two instances. */
+      FileAttributes operator&(const FileAttributes& other) const;
+      /** Bitwise XOR of two instances. */
+      FileAttributes operator^(const FileAttributes& other) const;
+      /** Bitwise OR and assignment of two instances. */
+      FileAttributes& operator|=(const FileAttributes& other)
+      {
+        *this = *this | other;
+        return *this;
+      }
+      /** Bitwise AND and assignment of two instances. */
+      FileAttributes& operator&=(const FileAttributes& other)
+      {
+        *this = *this & other;
+        return *this;
+      }
+      /** Bitwise XOR and assignment of two instances. */
+      FileAttributes& operator^=(const FileAttributes& other)
+      {
+        *this = *this ^ other;
+        return *this;
+      }
+
+      /** Constant value of type FileAttributes: ReadOnly */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static FileAttributes ReadOnly;
+      /** Constant value of type FileAttributes: Hidden */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static FileAttributes Hidden;
+      /** Constant value of type FileAttributes: System */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static FileAttributes System;
+      /** Constant value of type FileAttributes: None */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static FileAttributes None;
+      /** Constant value of type FileAttributes: Directory */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static FileAttributes Directory;
+      /** Constant value of type FileAttributes: Archive */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static FileAttributes Archive;
+      /** Constant value of type FileAttributes: Temporary */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static FileAttributes Temporary;
+      /** Constant value of type FileAttributes: Offline */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static FileAttributes Offline;
+      /** Constant value of type FileAttributes: NotContentIndexed */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static FileAttributes NotContentIndexed;
+      /** Constant value of type FileAttributes: NoScrubData */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static FileAttributes NoScrubData;
+
+    private:
+      std::vector<std::string> m_value;
+    };
+
+    /**
+     * @brief The SMB related properties for the file.
+     */
+    struct FileSmbProperties final
+    {
+      /**
+       * Permission key for the directory or file.
+       */
+      Nullable<std::string> PermissionKey;
+      /**
+       * Attributes for the file or directory.
+       */
+      FileAttributes Attributes;
+      /**
+       * Creation time for the file or directory.
+       */
+      Nullable<DateTime> CreatedOn;
+      /**
+       * Last write time for the file or directory.
+       */
+      Nullable<DateTime> LastWrittenOn;
+      /**
+       * Changed time for the file or directory.
+       */
+      Nullable<DateTime> ChangedOn;
+      /**
+       * The fileId of the file.
+       */
+      std::string FileId;
+      /**
+       * The parentId of the file.
+       */
+      std::string ParentFileId;
+    };
+
+    /**
+     * @brief SMB only, default value is New.  New will forcefully add the ARCHIVE attribute flag
+     * and alter the permissions specified in x-ms-file-permission to inherit missing permissions
+     * from the parent.  Restore will apply changes without further modification.
+     */
+    class FilePropertySemantics final
+        : public Core::_internal::ExtendableEnumeration<FilePropertySemantics> {
+    public:
+      /** Constructs a new FilePropertySemantics instance */
+      FilePropertySemantics() = default;
+      /** Constructs a new FilePropertySemantics from a string. */
+      explicit FilePropertySemantics(std::string value) : ExtendableEnumeration(std::move(value)) {}
+
+      /** Constant value of type FilePropertySemantics: New */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static FilePropertySemantics New;
+      /** Constant value of type FilePropertySemantics: Restore */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static FilePropertySemantics Restore;
+    };
+
+    /**
+     * @brief Type of the file.
+     */
+    class NfsFileType final : public Core::_internal::ExtendableEnumeration<NfsFileType> {
+    public:
+      /** Constructs a new NfsFileType instance */
+      NfsFileType() = default;
+      /** Constructs a new NfsFileType from a string. */
+      explicit NfsFileType(std::string value) : ExtendableEnumeration(std::move(value)) {}
+
+      /** Constant value of type NfsFileType: Regular */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static NfsFileType Regular;
+      /** Constant value of type NfsFileType: Directory */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static NfsFileType Directory;
+      /** Constant value of type NfsFileType: SymLink */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static NfsFileType SymLink;
+    };
+
+    /**
+     * @brief Include this parameter to specify one or more datasets to include in the response.
+     */
+    enum class ListFilesIncludeFlags
+    {
+      None = 0,
+      Timestamps = 1,
+      ETag = 2,
+      Attributes = 4,
+      PermissionKey = 8,
+    };
+
+    /**
+     * @brief Combines two ListFilesIncludeFlags values.
+     */
+    inline ListFilesIncludeFlags operator|(ListFilesIncludeFlags lhs, ListFilesIncludeFlags rhs)
+    {
+      using type = std::underlying_type_t<ListFilesIncludeFlags>;
+      return static_cast<ListFilesIncludeFlags>(static_cast<type>(lhs) | static_cast<type>(rhs));
+    }
+
+    /**
+     * @brief Combines another ListFilesIncludeFlags value into this flag set.
+     */
+    inline ListFilesIncludeFlags& operator|=(ListFilesIncludeFlags& lhs, ListFilesIncludeFlags rhs)
+    {
+      lhs = lhs | rhs;
+      return lhs;
+    }
+
+    /**
+     * @brief Intersects two ListFilesIncludeFlags values.
+     */
+    inline ListFilesIncludeFlags operator&(ListFilesIncludeFlags lhs, ListFilesIncludeFlags rhs)
+    {
+      using type = std::underlying_type_t<ListFilesIncludeFlags>;
+      return static_cast<ListFilesIncludeFlags>(static_cast<type>(lhs) & static_cast<type>(rhs));
+    }
+
+    /**
+     * @brief Intersects this flag set with another ListFilesIncludeFlags value.
+     */
+    inline ListFilesIncludeFlags& operator&=(ListFilesIncludeFlags& lhs, ListFilesIncludeFlags rhs)
+    {
+      lhs = lhs & rhs;
+      return lhs;
+    }
+
+    /**
+     * @brief Standard HTTP properties supported files.
+     */
+    struct FileHttpHeaders final
+    {
+      /**
+       * MIME content type of the file.
+       */
+      std::string ContentType;
+      /**
+       * Specifies which content encodings have been applied to the file.
+       */
+      std::string ContentEncoding;
+      /**
+       * Specifies the natural languages used by this file.
+       */
+      std::string ContentLanguage;
+      /**
+       * Hash of the file content.
+       */
+      Storage::ContentHash ContentHash;
+      /**
+       * Conveys additional information about how to process the resource payload, and also can be
+       * used to attach additional metadata.
+       */
+      std::string ContentDisposition;
+      /**
+       * Specifies directives for caching mechanisms.
+       */
+      std::string CacheControl;
+    };
+
+    /**
+     * @brief If the file last write time should be preserved or overwritten.
+     */
+    class FileLastWrittenMode final
+        : public Core::_internal::ExtendableEnumeration<FileLastWrittenMode> {
+    public:
+      /** Constructs a new FileLastWrittenMode instance */
+      FileLastWrittenMode() = default;
+      /** Constructs a new FileLastWrittenMode from a string. */
+      explicit FileLastWrittenMode(std::string value) : ExtendableEnumeration(std::move(value)) {}
+
+      /** Constant value of type FileLastWrittenMode: Now */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static FileLastWrittenMode Now;
+      /** Constant value of type FileLastWrittenMode: Preserve */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static FileLastWrittenMode Preserve;
+    };
+
+    /**
+     * @brief Specifies the option to copy file security descriptor from source file or to set it
+     * using the value which is defined by the header value of x-ms-file-permission or
+     * x-ms-file-permission-key.
+     */
+    class PermissionCopyMode final
+        : public Core::_internal::ExtendableEnumeration<PermissionCopyMode> {
+    public:
+      /** Constructs a new PermissionCopyMode instance */
+      PermissionCopyMode() = default;
+      /** Constructs a new PermissionCopyMode from a string. */
+      explicit PermissionCopyMode(std::string value) : ExtendableEnumeration(std::move(value)) {}
+
+      /** Constant value of type PermissionCopyMode: Source */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static PermissionCopyMode Source;
+      /** Constant value of type PermissionCopyMode: Override */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static PermissionCopyMode Override;
+    };
+
+    /**
+     * @brief NFS only. Applicable only when the copy source is a File. Determines the copy behavior
+     * of the mode bits of the file. source: The mode on the destination file is copied from the
+     * source file. override: The mode on the destination file is determined via the x-ms-mode
+     * header.
+     */
+    class ModeCopyMode final : public Core::_internal::ExtendableEnumeration<ModeCopyMode> {
+    public:
+      /** Constructs a new ModeCopyMode instance */
+      ModeCopyMode() = default;
+      /** Constructs a new ModeCopyMode from a string. */
+      explicit ModeCopyMode(std::string value) : ExtendableEnumeration(std::move(value)) {}
+
+      /** Constant value of type ModeCopyMode: Source */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static ModeCopyMode Source;
+      /** Constant value of type ModeCopyMode: Override */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static ModeCopyMode Override;
+    };
+
+    /**
+     * @brief NFS only. Determines the copy behavior of the owner user identifier (UID) and group
+     * identifier (GID) of the file. source: The owner user identifier (UID) and group identifier
+     * (GID) on the destination file is copied from the source file. override: The owner user
+     * identifier (UID) and group identifier (GID) on the destination file is determined via the
+     * x-ms-owner and x-ms-group  headers.
+     */
+    class OwnerCopyMode final : public Core::_internal::ExtendableEnumeration<OwnerCopyMode> {
+    public:
+      /** Constructs a new OwnerCopyMode instance */
+      OwnerCopyMode() = default;
+      /** Constructs a new OwnerCopyMode from a string. */
+      explicit OwnerCopyMode(std::string value) : ExtendableEnumeration(std::move(value)) {}
+
+      /** Constant value of type OwnerCopyMode: Source */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static OwnerCopyMode Source;
+      /** Constant value of type OwnerCopyMode: Override */
+      AZ_STORAGE_FILES_SHARES_DLLEXPORT const static OwnerCopyMode Override;
+    };
+
     enum class RolePermissions
     {
       /*
