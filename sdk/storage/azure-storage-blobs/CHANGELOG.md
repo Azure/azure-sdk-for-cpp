@@ -9,6 +9,7 @@
 ### Bugs Fixed
 
 - Allowed session authentication for blob downloads using structured-message format.
+- Added input bounds validation and checked buffer arithmetic in the internal Avro parser used by `BlockBlobClient::Query()`.
 
 ### Other Changes
 

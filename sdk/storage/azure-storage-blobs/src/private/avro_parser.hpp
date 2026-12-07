@@ -7,6 +7,7 @@
 
 #include <azure/core/io/body_stream.hpp>
 
+#include <limits>
 #include <map>
 #include <memory>
 #include <type_traits>
@@ -37,9 +38,10 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     {
       const std::vector<uint8_t>* BufferPtr = nullptr;
       size_t Offset = 0;
+      size_t EndOffset = (std::numeric_limits<size_t>::max)();
     };
     explicit AvroStreamReader(Core::IO::BodyStream& stream)
-        : m_stream(&stream), m_pos{&m_streambuffer, 0}
+        : m_stream(&stream), m_pos{&m_streambuffer, 0, (std::numeric_limits<size_t>::max)()}
     {
     }
     AvroStreamReader(const AvroStreamReader&) = delete;
@@ -53,6 +55,9 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     size_t TryPreload(size_t n, const Core::Context& context);
     // discards data that's before m_pos
     void Discard();
+    size_t Offset() const { return m_pos.Offset; }
+    void SetReadLimit(size_t maxBytes);
+    void ClearReadLimit();
 
   private:
     size_t AvailableBytes() const { return m_streambuffer.size() - m_pos.Offset; }
@@ -61,6 +66,8 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     Core::IO::BodyStream* m_stream;
     std::vector<uint8_t> m_streambuffer;
     ReaderPos m_pos;
+    bool m_hasReadLimit = false;
+    size_t m_readLimit = 0;
 
     friend class AvroDatum;
   };
@@ -167,6 +174,7 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     std::unique_ptr<AvroSchema> m_objectSchema;
     std::string m_syncMarker;
     int64_t m_remainingObjectInCurrentBlock = 0;
+    size_t m_currentBlockEndOffset = 0;
     bool m_eof = false;
   };
 
