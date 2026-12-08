@@ -4,6 +4,7 @@
 #pragma once
 
 #include "azure/storage/blobs/blob_options.hpp"
+#include "azure/storage/blobs/dll_import_export.hpp"
 
 #include <azure/core/io/body_stream.hpp>
 
@@ -74,14 +75,14 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
 
   class AvroSchema final {
   public:
-    static const AvroSchema StringSchema;
-    static const AvroSchema BytesSchema;
-    static const AvroSchema IntSchema;
-    static const AvroSchema LongSchema;
-    static const AvroSchema FloatSchema;
-    static const AvroSchema DoubleSchema;
-    static const AvroSchema BoolSchema;
-    static const AvroSchema NullSchema;
+    AZ_STORAGE_BLOBS_DLLEXPORT static const AvroSchema StringSchema;
+    AZ_STORAGE_BLOBS_DLLEXPORT static const AvroSchema BytesSchema;
+    AZ_STORAGE_BLOBS_DLLEXPORT static const AvroSchema IntSchema;
+    AZ_STORAGE_BLOBS_DLLEXPORT static const AvroSchema LongSchema;
+    AZ_STORAGE_BLOBS_DLLEXPORT static const AvroSchema FloatSchema;
+    AZ_STORAGE_BLOBS_DLLEXPORT static const AvroSchema DoubleSchema;
+    AZ_STORAGE_BLOBS_DLLEXPORT static const AvroSchema BoolSchema;
+    AZ_STORAGE_BLOBS_DLLEXPORT static const AvroSchema NullSchema;
     static AvroSchema RecordSchema(
         std::string name,
         const std::vector<std::pair<std::string, AvroSchema>>& fieldsSchema);
