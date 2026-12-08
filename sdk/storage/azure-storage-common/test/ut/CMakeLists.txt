@@ -23,6 +23,7 @@ add_executable (
     structured_message_test.cpp
     test_base.cpp
     test_base.hpp
+    xml_wrapper_test.cpp
 )
 
 target_compile_definitions(azure-storage-common-test PRIVATE _azure_BUILDING_TESTS)

@@ -18,6 +18,7 @@ add_executable (
   azure-storage-blobs-test
     append_blob_client_test.cpp
     append_blob_client_test.hpp
+    arrow_list_blobs_test.cpp
     bearer_token_test.cpp
     blob_batch_client_test.cpp
     blob_batch_response_test.cpp
@@ -53,6 +54,7 @@ create_map_file(azure-storage-blobs-test azure-storage-blobs-test.map)
 target_include_directories(azure-storage-blobs-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../../azure-storage-common)
 
 target_link_libraries(azure-storage-blobs-test PRIVATE azure-identity azure-storage-blobs azure-storage-files-shares azure-core-test-fw gtest gtest_main gmock)
+target_link_libraries(azure-storage-blobs-test PRIVATE nanoarrow::nanoarrow nanoarrow::nanoarrow_ipc)
 
 # Automated runtime dependency copying
 copy_shared_lib_binaries(azure-storage-blobs-test azure-core azure-identity azure-storage-blobs azure-storage-common azure-storage-files-shares azure-core-test-fw GTest::gtest GTest::gmock)

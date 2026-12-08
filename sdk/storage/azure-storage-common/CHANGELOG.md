@@ -8,6 +8,9 @@
 
 ### Bugs Fixed
 
+- Rejected unsupported structured-message flags and out-of-order segment numbers.
+- Avoided recursive XML reads when skipping ignored nodes.
+
 ### Other Changes
 
 ## 12.16.0-beta.1 (2026-11-06)

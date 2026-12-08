@@ -292,6 +292,8 @@ namespace Azure { namespace Storage { namespace Test {
         {"RequestEndAtMax", maxOffset - 1, 2, {MakeLayoutRange(maxOffset - 9, 10, "A")}, "A"},
         {"SingleByteAtMax", maxOffset, 1, {MakeLayoutRange(maxOffset, 1, "A")}, "A"},
         {"RequestEndOverflow", maxOffset - 4, 10, {MakeLayoutRange(maxOffset - 9, 10, "A")}, "A"},
+        {"LayoutEndOverflow", maxOffset - 4, 5, {MakeLayoutRange(maxOffset - 9, 20, "A")}, "A"},
+        {"LayoutEndOverflowAtMax", maxOffset, 1, {MakeLayoutRange(maxOffset, 2, "A")}, "A"},
     };
 
     for (const auto& testCase : testCases)

@@ -10,8 +10,7 @@
 
 namespace Azure { namespace Storage { namespace Test {
 
-  class StructuredMessageTest : public StorageTest {
-  };
+  class StructuredMessageTest : public StorageTest {};
 
   // ==================== Helper Functions ====================
 
@@ -1058,6 +1057,48 @@ namespace Azure { namespace Storage { namespace Test {
   }
 
   // ==================== Error Handling Tests ====================
+
+  TEST(StructuredMessageParsingTest, RejectsUnknownFlags)
+  {
+    using Helper = _internal::StructuredMessageHelper;
+    const std::vector<uint8_t> content{1, 2};
+    for (const auto flags : {2, 3, 0x8000, 0x8001})
+    {
+      SCOPED_TRACE(flags);
+      auto encoded = EncodeContent(content, _internal::StructuredMessageFlags::None, 1);
+      encoded[Helper::StreamHeaderFlagsOffset] = static_cast<uint8_t>(flags);
+      encoded[Helper::StreamHeaderFlagsOffset + 1] = static_cast<uint8_t>(flags >> 8);
+      auto stream = CreateDecodingStream(encoded, content.size());
+      EXPECT_THROW(stream.ReadToEnd(), StorageException);
+    }
+  }
+
+  TEST(StructuredMessageParsingTest, RejectsInvalidSegmentSequence)
+  {
+    using Helper = _internal::StructuredMessageHelper;
+    const std::vector<uint8_t> content{1, 2, 3};
+    for (const auto flags :
+         {_internal::StructuredMessageFlags::None, _internal::StructuredMessageFlags::Crc64})
+    {
+      const size_t segmentSize = Helper::SegmentHeaderLength + 1
+          + (flags == _internal::StructuredMessageFlags::Crc64 ? Helper::Crc64Length : 0);
+      // Zero-based numbering, skipped numbers, duplicates, and numbers above the declared count.
+      for (const auto& numbers : {std::vector<uint16_t>{0, 1, 3}, {1, 3, 3}, {1, 1, 3}, {1, 4, 3}})
+      {
+        auto encoded = EncodeContent(content, flags, 1);
+        for (size_t i = 0; i < numbers.size(); ++i)
+        {
+          Helper::WriteSegmentHeader(
+              encoded.data() + Helper::StreamHeaderLength + i * segmentSize,
+              Helper::SegmentHeaderLength,
+              numbers[i],
+              1);
+        }
+        auto stream = CreateDecodingStream(encoded, content.size());
+        EXPECT_THROW(stream.ReadToEnd(), StorageException);
+      }
+    }
+  }
 
   /// @brief Verify that CRC64 corruption in segment content is detected during decoding.
   TEST_F(StructuredMessageTest, Crc64CorruptionDetected)

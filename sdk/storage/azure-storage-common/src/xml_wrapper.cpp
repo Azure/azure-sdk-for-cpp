@@ -149,74 +149,78 @@ namespace Azure { namespace Storage { namespace _internal {
       return XmlNode{XmlNodeType::Attribute, std::move(name), std::move(value)};
     }
 
-    const WS_XML_NODE* node;
-    HRESULT ret = WsGetReaderNode(context->reader, &node, context->error);
-    if (!SUCCEEDED(ret))
+    while (true)
     {
-      throw std::runtime_error("Failed to parse xml.");
-    }
-    switch (node->nodeType)
-    {
-      case WS_XML_NODE_TYPE_ELEMENT: {
-        const WS_XML_ELEMENT_NODE* elementNode = reinterpret_cast<const WS_XML_ELEMENT_NODE*>(node);
-        std::string name(
-            reinterpret_cast<const char*>(elementNode->localName->bytes),
-            elementNode->localName->length);
-
-        if (elementNode->attributeCount != 0)
-        {
-          context->readingAttributes = true;
-          context->attributeElementNode = elementNode;
-          context->attributeIndex = 0;
-        }
-        else
-        {
-          moveToNext();
-        }
-
-        return XmlNode{XmlNodeType::StartTag, std::move(name)};
+      const WS_XML_NODE* node;
+      HRESULT ret = WsGetReaderNode(context->reader, &node, context->error);
+      if (!SUCCEEDED(ret))
+      {
+        throw std::runtime_error("Failed to parse xml.");
       }
-      case WS_XML_NODE_TYPE_TEXT: {
-        std::string value;
-        while (true)
-        {
-          const WS_XML_TEXT_NODE* textNode = (const WS_XML_TEXT_NODE*)node;
-          if (textNode->text->textType != WS_XML_TEXT_TYPE_UTF8)
-          {
-            throw std::runtime_error("Unsupported xml encoding.");
-          }
-          const WS_XML_UTF8_TEXT* utf8Text
-              = reinterpret_cast<const WS_XML_UTF8_TEXT*>(textNode->text);
-          value += std::string(
-              reinterpret_cast<const char*>(utf8Text->value.bytes), utf8Text->value.length);
+      switch (node->nodeType)
+      {
+        case WS_XML_NODE_TYPE_ELEMENT: {
+          const WS_XML_ELEMENT_NODE* elementNode
+              = reinterpret_cast<const WS_XML_ELEMENT_NODE*>(node);
+          std::string name(
+              reinterpret_cast<const char*>(elementNode->localName->bytes),
+              elementNode->localName->length);
 
-          moveToNext();
-          ret = WsGetReaderNode(context->reader, &node, context->error);
-          if (!SUCCEEDED(ret))
+          if (elementNode->attributeCount != 0)
           {
-            throw std::runtime_error("Failed to parse xml.");
+            context->readingAttributes = true;
+            context->attributeElementNode = elementNode;
+            context->attributeIndex = 0;
           }
-          if (node->nodeType != WS_XML_NODE_TYPE_TEXT)
+          else
           {
-            break;
+            moveToNext();
           }
+
+          return XmlNode{XmlNodeType::StartTag, std::move(name)};
         }
-        return XmlNode{XmlNodeType::Text, std::string(), std::move(value)};
+        case WS_XML_NODE_TYPE_TEXT: {
+          std::string value;
+          while (true)
+          {
+            const WS_XML_TEXT_NODE* textNode = (const WS_XML_TEXT_NODE*)node;
+            if (textNode->text->textType != WS_XML_TEXT_TYPE_UTF8)
+            {
+              throw std::runtime_error("Unsupported xml encoding.");
+            }
+            const WS_XML_UTF8_TEXT* utf8Text
+                = reinterpret_cast<const WS_XML_UTF8_TEXT*>(textNode->text);
+            value += std::string(
+                reinterpret_cast<const char*>(utf8Text->value.bytes), utf8Text->value.length);
+
+            moveToNext();
+            ret = WsGetReaderNode(context->reader, &node, context->error);
+            if (!SUCCEEDED(ret))
+            {
+              throw std::runtime_error("Failed to parse xml.");
+            }
+            if (node->nodeType != WS_XML_NODE_TYPE_TEXT)
+            {
+              break;
+            }
+          }
+          return XmlNode{XmlNodeType::Text, std::string(), std::move(value)};
+        }
+        case WS_XML_NODE_TYPE_END_ELEMENT:
+          moveToNext();
+          return XmlNode{XmlNodeType::EndTag};
+        case WS_XML_NODE_TYPE_EOF:
+          return XmlNode{XmlNodeType::End};
+        case WS_XML_NODE_TYPE_CDATA:
+        case WS_XML_NODE_TYPE_END_CDATA:
+        case WS_XML_NODE_TYPE_COMMENT:
+        case WS_XML_NODE_TYPE_BOF:
+          moveToNext();
+          break;
+        default:
+          throw std::runtime_error(
+              "Unknown type " + std::to_string(node->nodeType) + " while parsing xml.");
       }
-      case WS_XML_NODE_TYPE_END_ELEMENT:
-        moveToNext();
-        return XmlNode{XmlNodeType::EndTag};
-      case WS_XML_NODE_TYPE_EOF:
-        return XmlNode{XmlNodeType::End};
-      case WS_XML_NODE_TYPE_CDATA:
-      case WS_XML_NODE_TYPE_END_CDATA:
-      case WS_XML_NODE_TYPE_COMMENT:
-      case WS_XML_NODE_TYPE_BOF:
-        moveToNext();
-        return Read();
-      default:
-        throw std::runtime_error(
-            "Unknown type " + std::to_string(node->nodeType) + " while parsing xml.");
     }
   }
 
@@ -465,59 +469,60 @@ namespace Azure { namespace Storage { namespace _internal {
       return XmlNode{XmlNodeType::EndTag};
     }
 
-    int ret = xmlTextReaderRead(reader);
-    if (ret == 0)
+    while (true)
     {
-      return XmlNode{XmlNodeType::End};
-    }
-    if (ret != 1)
-    {
-      throw std::runtime_error("Failed to parse xml.");
-    }
-
-    int type = xmlTextReaderNodeType(reader);
-    bool is_empty = xmlTextReaderIsEmptyElement(reader) == 1;
-    bool has_value = xmlTextReaderHasValue(reader) == 1;
-    bool has_attributes = xmlTextReaderHasAttributes(reader) == 1;
-
-    const char* name = reinterpret_cast<const char*>(xmlTextReaderConstName(reader));
-    const char* value = reinterpret_cast<const char*>(xmlTextReaderConstValue(reader));
-
-    if (has_attributes)
-    {
-      context->readingAttributes = true;
-    }
-
-    if (type == XML_READER_TYPE_ELEMENT && is_empty)
-    {
-      context->readingEmptyTag = true;
-      return XmlNode{XmlNodeType::StartTag, name};
-    }
-    else if (type == XML_READER_TYPE_ELEMENT)
-    {
-      return XmlNode{XmlNodeType::StartTag, name};
-    }
-    else if (type == XML_READER_TYPE_END_ELEMENT)
-    {
-      return XmlNode{XmlNodeType::EndTag};
-    }
-    else if (type == XML_READER_TYPE_TEXT)
-    {
-      if (has_value)
+      int ret = xmlTextReaderRead(reader);
+      if (ret == 0)
       {
-        return XmlNode{XmlNodeType::Text, std::string(), value};
+        return XmlNode{XmlNodeType::End};
+      }
+      if (ret != 1)
+      {
+        throw std::runtime_error("Failed to parse xml.");
+      }
+
+      int type = xmlTextReaderNodeType(reader);
+      bool is_empty = xmlTextReaderIsEmptyElement(reader) == 1;
+      bool has_value = xmlTextReaderHasValue(reader) == 1;
+      bool has_attributes = xmlTextReaderHasAttributes(reader) == 1;
+
+      const char* name = reinterpret_cast<const char*>(xmlTextReaderConstName(reader));
+      const char* value = reinterpret_cast<const char*>(xmlTextReaderConstValue(reader));
+
+      if (has_attributes)
+      {
+        context->readingAttributes = true;
+      }
+
+      if (type == XML_READER_TYPE_ELEMENT && is_empty)
+      {
+        context->readingEmptyTag = true;
+        return XmlNode{XmlNodeType::StartTag, name};
+      }
+      else if (type == XML_READER_TYPE_ELEMENT)
+      {
+        return XmlNode{XmlNodeType::StartTag, name};
+      }
+      else if (type == XML_READER_TYPE_END_ELEMENT)
+      {
+        return XmlNode{XmlNodeType::EndTag};
+      }
+      else if (type == XML_READER_TYPE_TEXT)
+      {
+        if (has_value)
+        {
+          return XmlNode{XmlNodeType::Text, std::string(), value};
+        }
+      }
+      else if (type == XML_READER_TYPE_SIGNIFICANT_WHITESPACE)
+      {
+        // silently ignore
+      }
+      else
+      {
+        throw std::runtime_error("Unknown type " + std::to_string(type) + " while parsing xml.");
       }
     }
-    else if (type == XML_READER_TYPE_SIGNIFICANT_WHITESPACE)
-    {
-      // silently ignore
-    }
-    else
-    {
-      throw std::runtime_error("Unknown type " + std::to_string(type) + " while parsing xml.");
-    }
-
-    return Read();
   }
 
   struct XmlWriter::XmlWriterContext

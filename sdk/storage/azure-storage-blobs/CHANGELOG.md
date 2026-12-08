@@ -9,6 +9,9 @@
 ### Bugs Fixed
 
 - Allowed session authentication for blob downloads using structured-message format.
+- Validated Apache Arrow list responses before reading column data and avoided allocating from
+  untrusted record-count metadata.
+- Prevented overflow when calculating Data Locality layout range endpoints.
 
 ### Other Changes
 

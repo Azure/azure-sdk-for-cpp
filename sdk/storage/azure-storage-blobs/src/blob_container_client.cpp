@@ -166,11 +166,7 @@ namespace Azure { namespace Storage { namespace Blobs {
         {
           const std::string key(keyView.data, static_cast<size_t>(keyView.size_bytes));
           std::string value(valueView.data, static_cast<size_t>(valueView.size_bytes));
-          if (key == "NumberOfRecords")
-          {
-            result.Items.reserve(static_cast<size_t>(std::stoull(value)));
-          }
-          else if (key == "NextMarker")
+          if (key == "NextMarker")
           {
             result.ContinuationToken = std::move(value);
           }
@@ -180,6 +176,38 @@ namespace Azure { namespace Storage { namespace Blobs {
       nanoarrow::UniqueArrayView arrayView;
       ret = ArrowArrayViewInitFromSchema(arrayView.get(), schema.get(), nullptr);
       checkNanoarrowError();
+      if (arrayView->storage_type != NANOARROW_TYPE_STRUCT)
+      {
+        throw StorageException("Expected a struct in Apache Arrow list response.");
+      }
+      bool hasNameColumn = false;
+      for (int64_t c = 0; c < arrayView->n_children; ++c)
+      {
+        if (schema->children[c]->name == nullptr || schema->children[c]->name[0] == '\0')
+        {
+          throw StorageException("Missing column name in Apache Arrow list response.");
+        }
+        const auto columnView = arrayView->children[c];
+        if (std::string(schema->children[c]->name) == "Name")
+        {
+          if (columnView->storage_type != NANOARROW_TYPE_STRING)
+          {
+            throw StorageException("Expected a string Name column in Apache Arrow list response.");
+          }
+          hasNameColumn = true;
+        }
+        if (columnView->storage_type == NANOARROW_TYPE_MAP)
+        {
+          if (columnView->n_children != 1
+              || columnView->children[0]->storage_type != NANOARROW_TYPE_STRUCT
+              || columnView->children[0]->n_children != 2
+              || columnView->children[0]->children[0]->storage_type != NANOARROW_TYPE_STRING
+              || columnView->children[0]->children[1]->storage_type != NANOARROW_TYPE_STRING)
+          {
+            throw StorageException("Expected string map entries in Apache Arrow list response.");
+          }
+        }
+      }
 
       while (true)
       {
@@ -191,12 +219,24 @@ namespace Azure { namespace Storage { namespace Blobs {
           break;
         }
 
-        const size_t batchSize = static_cast<size_t>(array->length);
-        const size_t batchRowStartOffset = result.Items.size();
-        result.Items.resize(result.Items.size() + batchSize);
-
+        if (array->length < 0
+            || static_cast<uint64_t>(array->length) > result.Items.max_size() - result.Items.size())
+        {
+          throw StorageException("Invalid record count in Apache Arrow list response.");
+        }
+        if (array->length > 0 && !hasNameColumn)
+        {
+          // A string column's validated offset buffer also bounds the number of allocated items.
+          throw StorageException("Missing Name column in Apache Arrow list response.");
+        }
         ret = ArrowArrayViewSetArray(arrayView.get(), array.get(), nullptr);
         checkNanoarrowError();
+        ret = ArrowArrayViewValidate(arrayView.get(), NANOARROW_VALIDATION_LEVEL_FULL, nullptr);
+        checkNanoarrowError();
+
+        const size_t batchSize = static_cast<size_t>(array->length);
+        const size_t batchRowStartOffset = result.Items.size();
+        result.Items.resize(batchRowStartOffset + batchSize);
 
         const int64_t numRows = arrayView->length;
         const int64_t numCols = arrayView->n_children;
@@ -204,12 +244,12 @@ namespace Azure { namespace Storage { namespace Blobs {
         int64_t parsedIntValue = 0;
         uint64_t parsedUintValue = 0;
         std::map<std::string, std::string> parsedMapValue;
-        for (int c = 0; c < numCols; ++c)
+        for (int64_t c = 0; c < numCols; ++c)
         {
           const std::string columnName = schema->children[c]->name;
           const auto columnView = arrayView->children[c];
           const auto valueType = columnView->storage_type;
-          for (int r = 0; r < numRows; ++r)
+          for (int64_t r = 0; r < numRows; ++r)
           {
             if (ArrowArrayViewIsNull(columnView, r))
             {
@@ -229,8 +269,18 @@ namespace Azure { namespace Storage { namespace Blobs {
                 const auto mapView = columnView->children[0];
                 const auto keyView = mapView->children[0];
                 const auto valueView = mapView->children[1];
+                if (startOffset < 0 || endOffset < startOffset || endOffset > mapView->length
+                    || endOffset > keyView->length || endOffset > valueView->length)
+                {
+                  throw StorageException("Invalid map offsets in Apache Arrow list response.");
+                }
                 for (int64_t i = startOffset; i < endOffset; ++i)
                 {
+                  if (ArrowArrayViewIsNull(mapView, i) || ArrowArrayViewIsNull(keyView, i)
+                      || ArrowArrayViewIsNull(valueView, i))
+                  {
+                    throw StorageException("Null map entry in Apache Arrow list response.");
+                  }
                   ArrowStringView stringView = ArrowArrayViewGetStringUnsafe(keyView, i);
                   std::string key(stringView.data, static_cast<size_t>(stringView.size_bytes));
                   stringView = ArrowArrayViewGetStringUnsafe(valueView, i);
@@ -1260,8 +1310,9 @@ namespace Azure { namespace Storage { namespace Blobs {
 
     std::vector<std::unique_ptr<Azure::Core::Http::Policies::HttpPolicy>> perRetryPolicies;
     std::vector<std::unique_ptr<Azure::Core::Http::Policies::HttpPolicy>> perOperationPolicies;
-    perRetryPolicies.emplace_back(std::make_unique<_internal::StorageSwitchToSecondaryPolicy>(
-        m_blobContainerUrl.GetHost(), newOptions.SecondaryHostForRetryReads));
+    perRetryPolicies.emplace_back(
+        std::make_unique<_internal::StorageSwitchToSecondaryPolicy>(
+            m_blobContainerUrl.GetHost(), newOptions.SecondaryHostForRetryReads));
     perRetryPolicies.emplace_back(std::make_unique<_internal::StoragePerRetryPolicy>());
     perOperationPolicies.emplace_back(
         std::make_unique<_internal::StorageServiceVersionPolicy>(newOptions.ApiVersion));
@@ -1293,8 +1344,9 @@ namespace Azure { namespace Storage { namespace Blobs {
   {
     std::vector<std::unique_ptr<Azure::Core::Http::Policies::HttpPolicy>> perRetryPolicies;
     std::vector<std::unique_ptr<Azure::Core::Http::Policies::HttpPolicy>> perOperationPolicies;
-    perRetryPolicies.emplace_back(std::make_unique<_internal::StorageSwitchToSecondaryPolicy>(
-        m_blobContainerUrl.GetHost(), options.SecondaryHostForRetryReads));
+    perRetryPolicies.emplace_back(
+        std::make_unique<_internal::StorageSwitchToSecondaryPolicy>(
+            m_blobContainerUrl.GetHost(), options.SecondaryHostForRetryReads));
     perRetryPolicies.emplace_back(std::make_unique<_internal::StoragePerRetryPolicy>());
     std::unique_ptr<Azure::Core::Http::Policies::HttpPolicy> tokenAuthPolicy;
     Azure::Core::Credentials::TokenRequestContext tokenContext;
@@ -1344,8 +1396,9 @@ namespace Azure { namespace Storage { namespace Blobs {
 
     std::vector<std::unique_ptr<Azure::Core::Http::Policies::HttpPolicy>> perRetryPolicies;
     std::vector<std::unique_ptr<Azure::Core::Http::Policies::HttpPolicy>> perOperationPolicies;
-    perRetryPolicies.emplace_back(std::make_unique<_internal::StorageSwitchToSecondaryPolicy>(
-        m_blobContainerUrl.GetHost(), options.SecondaryHostForRetryReads));
+    perRetryPolicies.emplace_back(
+        std::make_unique<_internal::StorageSwitchToSecondaryPolicy>(
+            m_blobContainerUrl.GetHost(), options.SecondaryHostForRetryReads));
     perRetryPolicies.emplace_back(std::make_unique<_internal::StoragePerRetryPolicy>());
     perOperationPolicies.emplace_back(
         std::make_unique<_internal::StorageServiceVersionPolicy>(options.ApiVersion));

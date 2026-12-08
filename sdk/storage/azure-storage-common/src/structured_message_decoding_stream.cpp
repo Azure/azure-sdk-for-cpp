@@ -73,6 +73,10 @@ namespace Azure { namespace Storage { namespace _internal {
             + ". Expected version: "
             + std::to_string(StructuredMessageHelper::StructuredMessageVersion) + ".");
       }
+      if (m_flags != StructuredMessageFlags::None && m_flags != StructuredMessageFlags::Crc64)
+      {
+        throw StorageException("Unsupported structured message flags.");
+      }
       m_streamFooterLength
           = m_flags == StructuredMessageFlags::Crc64 ? StructuredMessageHelper::Crc64Length : 0;
       m_segmentFooterLength
@@ -90,11 +94,17 @@ namespace Azure { namespace Storage { namespace _internal {
     {
       readInnerStreamExact(m_segmentHeaderBuffer.data(), m_segmentHeaderLength, "segment header");
 
+      uint16_t segmentNumber;
       StructuredMessageHelper::ReadSegmentHeader(
           m_segmentHeaderBuffer.data(),
           m_segmentHeaderLength,
-          m_currentSegmentNumber,
+          segmentNumber,
           m_currentSegmentLength);
+      if (segmentNumber != m_currentSegmentNumber + 1 || segmentNumber > m_segmentCount)
+      {
+        throw StorageException("Invalid structured message segment sequence.");
+      }
+      m_currentSegmentNumber = segmentNumber;
       m_offset += m_segmentHeaderLength;
       m_currentSegmentOffset = 0;
 
