@@ -28,10 +28,8 @@ constexpr auto SessionFailureCooldown = std::chrono::minutes(5);
 
 namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
 
-  std::string TokenCredentialSessionProvider::GetContainerUrl(
-      const Azure::Core::Http::Request& request) const
+  std::string TokenCredentialSessionProvider::GetContainerUrl(const Azure::Core::Url& url) const
   {
-    auto url = request.GetUrl();
     const auto& path = url.GetPath();
     const auto& servicePath = m_serviceUrl.GetPath();
     size_t containerStart = 0;
@@ -179,41 +177,23 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
         _internal::BuildHttpPipelinePolicies(options, std::move(pipelineOptions)));
   }
 
-  bool TokenCredentialSessionProvider::IsRequestEligible(
-      const Azure::Core::Http::Request& request) const
-  {
-    auto requestHost = request.GetUrl().GetHost();
-    const auto headers = request.GetHeaders();
-    const auto hostHeader = headers.find("Host");
-    if (hostHeader != headers.end())
-    {
-      requestHost
-          = Azure::Core::Url(request.GetUrl().GetScheme() + "://" + hostHeader->second).GetHost();
-    }
-    if (requestHost != m_serviceUrl.GetHost())
-    {
-      return false;
-    }
-    if (request.GetMethod() != Azure::Core::Http::HttpMethod::Get)
-    {
-      return false;
-    }
-    const auto query = request.GetUrl().GetQueryParameters();
-    if (query.count("comp") != 0 || query.count("restype") != 0)
-    {
-      return false;
-    }
-    const auto containerUrl = GetContainerUrl(request);
-    return !containerUrl.empty()
-        && request.GetUrl().GetPath().size() > Azure::Core::Url(containerUrl).GetPath().size();
-  }
-
   Azure::Nullable<SessionTokenInfo> TokenCredentialSessionProvider::GetSession(
-      const Azure::Core::Http::Request& request,
+      const SessionContext& sessionContext,
       const Azure::Core::Context& context)
   {
-    const auto containerUrl = GetContainerUrl(request);
-    if (containerUrl.empty())
+    const auto& url = sessionContext.Url;
+    if (url.GetHost() != m_serviceUrl.GetHost())
+    {
+      return {};
+    }
+    const auto query = url.GetQueryParameters();
+    if (query.count("comp") != 0 || query.count("restype") != 0)
+    {
+      return {};
+    }
+    const auto containerUrl = GetContainerUrl(url);
+    if (containerUrl.empty()
+        || url.GetPath().size() <= Azure::Core::Url(containerUrl).GetPath().size())
     {
       return {};
     }
@@ -321,10 +301,10 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
   }
 
   void TokenCredentialSessionProvider::InvalidateSession(
-      const Azure::Core::Http::Request& request,
+      const SessionContext& sessionContext,
       const SessionTokenInfo& session)
   {
-    const auto containerUrl = GetContainerUrl(request);
+    const auto containerUrl = GetContainerUrl(sessionContext.Url);
     if (containerUrl.empty())
     {
       return;

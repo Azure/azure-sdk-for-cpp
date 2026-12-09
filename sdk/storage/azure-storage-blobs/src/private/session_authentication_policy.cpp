@@ -59,9 +59,9 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
         bool enableTenantDiscovery,
         std::shared_ptr<Blobs::SessionProvider> provider)
         : StorageBearerTokenAuthenticationPolicy(
-            std::move(credential),
-            std::move(tokenRequestContext),
-            enableTenantDiscovery),
+              std::move(credential),
+              std::move(tokenRequestContext),
+              enableTenantDiscovery),
           m_provider(provider->m_provider)
     {
     }
@@ -79,13 +79,21 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
         Azure::Core::Http::Policies::NextHttpPolicy& nextPolicy,
         Azure::Core::Context const& context) const override
     {
-      if (!m_provider->IsRequestEligible(request))
+      if (request.GetMethod() != Azure::Core::Http::HttpMethod::Get)
       {
         return StorageBearerTokenAuthenticationPolicy::AuthorizeAndSendRequest(
             request, nextPolicy, context);
       }
 
-      auto session = m_provider->GetSession(request, context);
+      SessionContext sessionRequestContext{request.GetUrl()};
+      const auto hostHeader = request.GetHeader("Host");
+      if (hostHeader.HasValue())
+      {
+        sessionRequestContext.Url.SetHost(
+            Azure::Core::Url(request.GetUrl().GetScheme() + "://" + hostHeader.Value()).GetHost());
+      }
+
+      auto session = m_provider->GetSession(sessionRequestContext, context);
       if (!session.HasValue())
       {
         return StorageBearerTokenAuthenticationPolicy::AuthorizeAndSendRequest(
@@ -99,7 +107,7 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
         return response;
       }
 
-      m_provider->InvalidateSession(request, session.Value());
+      m_provider->InvalidateSession(sessionRequestContext, session.Value());
       request.RemoveHeader(Azure::Storage::_internal::HttpHeaderAuthorization);
       return StorageBearerTokenAuthenticationPolicy::AuthorizeAndSendRequest(
           request, nextPolicy, context);

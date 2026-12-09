@@ -159,6 +159,11 @@ namespace Azure { namespace Storage { namespace Test {
         }
 
         std::vector<uint8_t> body;
+        if (query.count("comp") != 0 && query.at("comp") == "tags")
+        {
+          const std::string tagsBody = "<Tags><TagSet/></Tags>";
+          body.assign(tagsBody.begin(), tagsBody.end());
+        }
         const auto structuredBody = request.GetHeader("x-ms-structured-body");
         if (structuredBody.HasValue())
         {
@@ -179,8 +184,15 @@ namespace Azure { namespace Storage { namespace Test {
           response->SetHeader("x-ms-structured-body", structuredBody.Value());
           response->SetHeader("x-ms-structured-content-length", "7");
         }
+        response->SetHeader("ETag", "\"0x1\"");
+        response->SetHeader("Last-Modified", "Mon, 01 Jan 2024 00:00:00 GMT");
         response->SetHeader("x-ms-creation-time", "Mon, 01 Jan 2024 00:00:00 GMT");
         response->SetHeader("x-ms-server-encrypted", "true");
+        response->SetHeader("x-ms-request-server-encrypted", "true");
+        response->SetHeader("x-ms-lease-state", "available");
+        response->SetHeader("x-ms-lease-status", "unlocked");
+        response->SetHeader("x-ms-has-immutability-policy", "false");
+        response->SetHeader("x-ms-has-legal-hold", "false");
         return response;
       }
 
@@ -665,6 +677,46 @@ namespace Azure { namespace Storage { namespace Test {
     ASSERT_EQ(state->AuthorizationHeaders.size(), 1U);
     EXPECT_EQ(state->AuthorizationHeaders[0].find("Bearer "), 0U);
     EXPECT_EQ(credential->GetTokenCount, 1);
+  }
+
+  TEST(SessionAuthenticationTest, NonGetRequestsUseBearerWithoutCreatingSession)
+  {
+    auto credential = std::make_shared<SessionTestCredential>();
+    auto state = std::make_shared<SessionTestState>();
+    Blobs::BlobClientOptions options;
+    EnableSessions(options, state);
+    options.Session.AccountName = "account";
+
+    Blobs::BlobClient client(
+        "https://account.blob.core.windows.net/container/blob", credential, options);
+    EXPECT_NO_THROW(client.GetProperties());
+    EXPECT_NO_THROW(client.SetMetadata({{"key", "value"}}));
+
+    EXPECT_TRUE(state->CreateSessionContainers.empty());
+    ASSERT_EQ(state->AuthorizationHeaders.size(), 2U);
+    EXPECT_EQ(state->AuthorizationHeaders[0].find("Bearer "), 0U);
+    EXPECT_EQ(state->AuthorizationHeaders[1].find("Bearer "), 0U);
+  }
+
+  TEST(SessionAuthenticationTest, SubresourceGetUsesBearerWithoutCreatingSession)
+  {
+    auto credential = std::make_shared<SessionTestCredential>();
+    auto state = std::make_shared<SessionTestState>();
+    Blobs::BlobClientOptions options;
+    EnableSessions(options, state);
+    options.Session.AccountName = "account";
+
+    Blobs::BlobContainerClient containerClient(
+        "https://account.blob.core.windows.net/container", credential, options);
+    EXPECT_NO_THROW(containerClient.GetProperties());
+
+    auto blobClient = containerClient.GetBlobClient("blob");
+    EXPECT_NO_THROW(blobClient.GetTags());
+
+    EXPECT_TRUE(state->CreateSessionContainers.empty());
+    ASSERT_EQ(state->AuthorizationHeaders.size(), 2U);
+    EXPECT_EQ(state->AuthorizationHeaders[0].find("Bearer "), 0U);
+    EXPECT_EQ(state->AuthorizationHeaders[1].find("Bearer "), 0U);
   }
 
   TEST(SessionAuthenticationTest, DisabledModeAllowsCustomEndpointConstruction)
