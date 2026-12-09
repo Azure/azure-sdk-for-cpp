@@ -1,16 +1,10 @@
 # Release History
 
-## 1.0.0-beta.17 (Unreleased)
-
-### Features Added
-
-### Breaking Changes
+## 1.0.0-beta.17 (2026-12-22)
 
 ### Bugs Fixed
 
 - [[#7333]](https://github.com/Azure/azure-sdk-for-cpp/issues/7333) `ProducerClient::Send` now keeps the cached sender and link when the service reports a `com.microsoft:server-busy` rejection. The service reports that condition on the disposition of the transfer and it keeps the link attached, so the retry reuses the same link instead of paying a full attach round trip.
-
-### Other Changes
 
 ## 1.0.0-beta.16 (2026-11-06)
 
