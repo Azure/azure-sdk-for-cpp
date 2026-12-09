@@ -16,6 +16,11 @@ namespace Azure { namespace Core { namespace Http { namespace _internal {
 
 namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
 
+  struct SessionContext final
+  {
+    Azure::Core::Url Url;
+  };
+
   struct SessionTokenInfo final
   {
     std::string Token;
@@ -31,14 +36,10 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
         const BlobClientOptions& options);
 
     Azure::Nullable<SessionTokenInfo> GetSession(
-        const Azure::Core::Http::Request& request,
+        const SessionContext& sessionContext,
         const Azure::Core::Context& context);
 
-    void InvalidateSession(
-        const Azure::Core::Http::Request& request,
-        const SessionTokenInfo& session);
-
-    bool IsRequestEligible(const Azure::Core::Http::Request& request) const;
+    void InvalidateSession(const SessionContext& sessionContext, const SessionTokenInfo& session);
 
   private:
     struct CacheEntry
@@ -57,7 +58,7 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     std::mutex m_cacheMutex;
     std::map<std::string, std::shared_ptr<CacheEntry>> m_cache;
 
-    std::string GetContainerUrl(const Azure::Core::Http::Request& request) const;
+    std::string GetContainerUrl(const Azure::Core::Url& url) const;
     std::shared_ptr<CacheEntry> GetCacheEntry(const std::string& containerUrl);
     SessionTokenInfo CreateSession(
         const std::string& containerUrl,
