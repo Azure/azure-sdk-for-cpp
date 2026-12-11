@@ -55,10 +55,10 @@
 # ServiceOwners:                                                   @danieljurek @antkmsft @LarryOsterman @RickWinter
 
 # PRLabel: %Event Hubs
-/sdk/eventhubs/                                                    @axisc @hmlam @sjkwak @j7nw4r @meetamitbhatia @SwayGom @sagar0207
+/sdk/eventhubs/                                                    @axisc @hmlam @sjkwak @j7nw4r @Azure/event-hubs-sdk-team @meetamitbhatia @SwayGom @sagar0207
 
 # ServiceLabel: %Event Hubs
-# ServiceOwners:                                                   @axisc @hmlam @sjkwak @j7nw4r @meetamitbhatia @SwayGom @sagar0207
+# ServiceOwners:                                                   @axisc @hmlam @sjkwak @j7nw4r @Azure/event-hubs-sdk-team @meetamitbhatia @SwayGom @sagar0207
 
 # PRLabel: %KeyVault
 /sdk/keyvault/                                                     @Azure/azure-sdk-write-keyvault
