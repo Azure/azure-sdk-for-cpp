@@ -43,7 +43,6 @@ set(
   AZURE_STORAGE_FILES_SHARES_HEADER
     inc/azure/storage/files/shares.hpp
     inc/azure/storage/files/shares/dll_import_export.hpp
-    inc/azure/storage/files/shares/rest_client.hpp
     inc/azure/storage/files/shares/rtti.hpp
     inc/azure/storage/files/shares/share_client.hpp
     inc/azure/storage/files/shares/share_constants.hpp
@@ -58,8 +57,13 @@ set(
 
 set(
   AZURE_STORAGE_FILES_SHARES_SOURCE
+    src/generated/file_client.cpp
+    src/generated/file_client.hpp
+    src/generated/file_client_options.hpp
+    src/generated/shares.cpp
+    src/generated/shares_models.hpp
     src/private/package_version.hpp
-    src/rest_client.cpp
+    src/private/share_model_conversions.hpp
     src/share_client.cpp
     src/share_directory_client.cpp
     src/share_file_client.cpp
