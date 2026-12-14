@@ -9,6 +9,7 @@
 #include <azure/core/datetime.hpp>
 #include <azure/core/nullable.hpp>
 
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 
@@ -35,6 +36,23 @@ namespace Azure { namespace Storage { namespace Sas {
     inline std::string SasProtocolToString(SasProtocol protocol)
     {
       return protocol == SasProtocol::HttpsAndHttp ? "https,http" : "https";
+    }
+
+    inline void ValidateSasField(const std::string& value)
+    {
+      if (value.find('\n') != std::string::npos)
+      {
+        throw std::invalid_argument(
+            "SAS string-to-sign field cannot contain a newline character ('\\n').");
+      }
+    }
+
+    inline void ValidateSasField(const Azure::Nullable<std::string>& value)
+    {
+      if (value.HasValue())
+      {
+        ValidateSasField(value.Value());
+      }
     }
   } // namespace _detail
 
