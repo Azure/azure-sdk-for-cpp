@@ -44,8 +44,18 @@ Invoke-WebRequest -Uri http://azuresdkforcpp.azurewebsites.net/get -Proxy $proxy
 
 [string]$proxyUser="user"
 [string]$proxyPassword="password"
-[secureString]$securePassword= ConvertTo-SecureString $proxyPassword -AsPlainText -Force
-[pscredential]$proxyCredential= New-Object System.Management.Automation.PSCredential($proxyUser, $securePassword)
+[secureString]$securePassword = [System.Security.SecureString]::new()
+for ($i = 0; $i -lt $proxyPassword.Length; $i++) {
+  $securePassword.AppendChar($proxyPassword[$i])
+}
+$securePassword.MakeReadOnly()
+$proxyPassword = $null
 
-Invoke-WebRequest -Uri https://azuresdkforcpp.azurewebsites.net/get -Proxy $proxyAuthServer -ProxyCredential $proxyCredential
-Invoke-WebRequest -Uri http://azuresdkforcpp.azurewebsites.net/get -Proxy $proxyAuthServer -ProxyCredential $proxyCredential
+try {
+  [pscredential]$proxyCredential= New-Object System.Management.Automation.PSCredential($proxyUser, $securePassword)
+  Invoke-WebRequest -Uri https://azuresdkforcpp.azurewebsites.net/get -Proxy $proxyAuthServer -ProxyCredential $proxyCredential
+  Invoke-WebRequest -Uri http://azuresdkforcpp.azurewebsites.net/get -Proxy $proxyAuthServer -ProxyCredential $proxyCredential
+}
+finally {
+  $securePassword.Dispose()
+}

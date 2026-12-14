@@ -16,6 +16,29 @@ function GetUserName() {
     return $UserName
 }
 
+function ConvertTo-SecureStringValue([AllowNull()][object]$value) {
+    # SecureString is not encrypted on every platform; avoid extra plaintext copies and propagation.
+    if ($null -eq $value -or $value -is [System.Security.SecureString]) {
+        return $value
+    }
+    if ($value -isnot [string]) {
+        throw "Expected a string or SecureString, but received '$($value.GetType().FullName)'."
+    }
+
+    $secureValue = [System.Security.SecureString]::new()
+    try {
+        for ($i = 0; $i -lt $value.Length; $i++) {
+            $secureValue.AppendChar($value[$i])
+        }
+        $secureValue.MakeReadOnly()
+        return $secureValue
+    }
+    catch {
+        $secureValue.Dispose()
+        throw
+    }
+}
+
 function GetBaseName([string]$user, [string]$serviceDirectoryName) {
     # Handle service directories in nested directories, e.g. `data/aztables`
     $serviceDirectorySafeName = $serviceDirectoryName -replace '[\./\\]', ''
