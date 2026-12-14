@@ -164,6 +164,19 @@ namespace Azure { namespace Storage { namespace Sas {
 
   std::string DataLakeSasBuilder::GenerateSasToken(const StorageSharedKeyCredential& credential)
   {
+    if (!RequestHeaders.empty())
+    {
+      throw std::invalid_argument(
+          "DataLakeSasBuilder::RequestHeaders is only supported for User Delegation SAS and cannot "
+          "be set when signing with a StorageSharedKeyCredential.");
+    }
+    if (!RequestQueryParameters.empty())
+    {
+      throw std::invalid_argument(
+          "DataLakeSasBuilder::RequestQueryParameters is only supported for User Delegation SAS "
+          "and cannot be set when signing with a StorageSharedKeyCredential.");
+    }
+
     std::string canonicalName = "/blob/" + credential.AccountName + "/" + FileSystemName;
     if (Resource == DataLakeSasResource::File)
     {
@@ -377,6 +390,19 @@ namespace Azure { namespace Storage { namespace Sas {
   std::string DataLakeSasBuilder::GenerateSasStringToSign(
       const StorageSharedKeyCredential& credential)
   {
+    if (!RequestHeaders.empty())
+    {
+      throw std::invalid_argument(
+          "DataLakeSasBuilder::RequestHeaders is only supported for User Delegation SAS and cannot "
+          "be set when signing with a StorageSharedKeyCredential.");
+    }
+    if (!RequestQueryParameters.empty())
+    {
+      throw std::invalid_argument(
+          "DataLakeSasBuilder::RequestQueryParameters is only supported for User Delegation SAS "
+          "and cannot be set when signing with a StorageSharedKeyCredential.");
+    }
+
     std::string canonicalName = "/blob/" + credential.AccountName + "/" + FileSystemName;
     if (Resource == DataLakeSasResource::File)
     {

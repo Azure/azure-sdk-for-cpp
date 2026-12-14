@@ -173,6 +173,19 @@ namespace Azure { namespace Storage { namespace Sas {
 
   std::string BlobSasBuilder::GenerateSasToken(const StorageSharedKeyCredential& credential)
   {
+    if (!RequestHeaders.empty())
+    {
+      throw std::invalid_argument(
+          "BlobSasBuilder::RequestHeaders is only supported for User Delegation SAS and cannot be "
+          "set when signing with a StorageSharedKeyCredential.");
+    }
+    if (!RequestQueryParameters.empty())
+    {
+      throw std::invalid_argument(
+          "BlobSasBuilder::RequestQueryParameters is only supported for User Delegation SAS and "
+          "cannot be set when signing with a StorageSharedKeyCredential.");
+    }
+
     std::string canonicalName = "/blob/" + credential.AccountName + "/" + BlobContainerName;
     if (Resource == BlobSasResource::Blob || Resource == BlobSasResource::BlobSnapshot
         || Resource == BlobSasResource::BlobVersion
@@ -401,6 +414,19 @@ namespace Azure { namespace Storage { namespace Sas {
 
   std::string BlobSasBuilder::GenerateSasStringToSign(const StorageSharedKeyCredential& credential)
   {
+    if (!RequestHeaders.empty())
+    {
+      throw std::invalid_argument(
+          "BlobSasBuilder::RequestHeaders is only supported for User Delegation SAS and cannot be "
+          "set when signing with a StorageSharedKeyCredential.");
+    }
+    if (!RequestQueryParameters.empty())
+    {
+      throw std::invalid_argument(
+          "BlobSasBuilder::RequestQueryParameters is only supported for User Delegation SAS and "
+          "cannot be set when signing with a StorageSharedKeyCredential.");
+    }
+
     std::string canonicalName = "/blob/" + credential.AccountName + "/" + BlobContainerName;
     if (Resource == BlobSasResource::Blob || Resource == BlobSasResource::BlobSnapshot
         || Resource == BlobSasResource::BlobVersion
