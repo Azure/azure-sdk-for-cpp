@@ -3,7 +3,7 @@
 
 #include "session_authentication_policy.hpp"
 
-#include "token_credential_session_provider.hpp"
+#include "token_credential_session_cache.hpp"
 
 #include <azure/storage/common/internal/constants.hpp>
 #include <azure/storage/common/internal/shared_key_policy.hpp>
@@ -57,12 +57,12 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
         std::shared_ptr<const Azure::Core::Credentials::TokenCredential> credential,
         Azure::Core::Credentials::TokenRequestContext tokenRequestContext,
         bool enableTenantDiscovery,
-        std::shared_ptr<Blobs::SessionProvider> provider)
+        std::shared_ptr<Blobs::SessionCache> cache)
         : StorageBearerTokenAuthenticationPolicy(
               std::move(credential),
               std::move(tokenRequestContext),
               enableTenantDiscovery),
-          m_provider(provider->m_provider)
+          m_cache(cache->m_cache)
     {
     }
 
@@ -72,19 +72,53 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     }
 
   private:
-    std::shared_ptr<TokenCredentialSessionProvider> m_provider;
+    std::shared_ptr<TokenCredentialSessionCache> m_cache;
+
+    bool IsRequestEligible(
+        const Azure::Core::Http::Request& request,
+        const Azure::Core::Url& requestUrl) const
+    {
+      if (request.GetMethod() != Azure::Core::Http::HttpMethod::Get)
+      {
+        return false;
+      }
+
+      const auto& serviceUrl = m_cache->GetServiceUrl();
+      if (requestUrl.GetHost() != serviceUrl.GetHost())
+      {
+        return false;
+      }
+
+      const auto query = requestUrl.GetQueryParameters();
+      if (query.count("comp") != 0 || query.count("restype") != 0)
+      {
+        return false;
+      }
+
+      const auto& path = requestUrl.GetPath();
+      const auto& servicePath = serviceUrl.GetPath();
+      size_t start = 0;
+      if (!servicePath.empty() && path.compare(0, servicePath.size(), servicePath) == 0)
+      {
+        start = servicePath.size();
+      }
+      while (start < path.size() && path[start] == '/')
+      {
+        ++start;
+      }
+      const auto containerEnd = path.find('/', start);
+      if (containerEnd == std::string::npos || containerEnd == start)
+      {
+        return false;
+      }
+      return containerEnd + 1 < path.size();
+    }
 
     std::unique_ptr<Azure::Core::Http::RawResponse> AuthorizeAndSendRequest(
         Azure::Core::Http::Request& request,
         Azure::Core::Http::Policies::NextHttpPolicy& nextPolicy,
         Azure::Core::Context const& context) const override
     {
-      if (request.GetMethod() != Azure::Core::Http::HttpMethod::Get)
-      {
-        return StorageBearerTokenAuthenticationPolicy::AuthorizeAndSendRequest(
-            request, nextPolicy, context);
-      }
-
       SessionContext sessionRequestContext{request.GetUrl()};
       const auto hostHeader = request.GetHeader("Host");
       if (hostHeader.HasValue())
@@ -93,7 +127,13 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
             Azure::Core::Url(request.GetUrl().GetScheme() + "://" + hostHeader.Value()).GetHost());
       }
 
-      auto session = m_provider->GetSession(sessionRequestContext, context);
+      if (!IsRequestEligible(request, sessionRequestContext.Url))
+      {
+        return StorageBearerTokenAuthenticationPolicy::AuthorizeAndSendRequest(
+            request, nextPolicy, context);
+      }
+
+      auto session = m_cache->GetSession(sessionRequestContext, context);
       if (!session.HasValue())
       {
         return StorageBearerTokenAuthenticationPolicy::AuthorizeAndSendRequest(
@@ -107,7 +147,7 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
         return response;
       }
 
-      m_provider->InvalidateSession(sessionRequestContext, session.Value());
+      m_cache->InvalidateSession(sessionRequestContext, session.Value());
       request.RemoveHeader(Azure::Storage::_internal::HttpHeaderAuthorization);
       return StorageBearerTokenAuthenticationPolicy::AuthorizeAndSendRequest(
           request, nextPolicy, context);
@@ -136,16 +176,16 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
       return createBearerPolicy();
     }
 
-    auto provider = options.Session.Provider;
+    auto cache = options.Session.Cache;
     auto accountName = options.Session.AccountName;
-    if (!provider || accountName.empty())
+    if (!cache || accountName.empty())
     {
       auto urlParts = Azure::Storage::_internal::ParseStorageUrl(Azure::Core::Url(clientUrl));
       if (!urlParts.HasValue())
       {
         throw std::invalid_argument(
             "SessionOptions.AccountName and the Blob service URL could not be determined from the "
-            "client URL. Specify both SessionOptions.AccountName and SessionOptions.Provider for "
+            "client URL. Specify both SessionOptions.AccountName and SessionOptions.Cache for "
             "custom endpoints.");
       }
       if (!accountName.empty() && accountName != urlParts.Value().AccountName)
@@ -154,9 +194,9 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
             "SessionOptions.AccountName does not match the account name in the client URL.");
       }
       accountName = std::move(urlParts.Value().AccountName);
-      if (!provider)
+      if (!cache)
       {
-        provider = std::make_shared<Blobs::ContainerSessionProvider>(
+        cache = std::make_shared<Blobs::TokenCredentialSessionCache>(
             urlParts.Value().ServiceUrl, credential, options);
       }
     }
@@ -165,7 +205,7 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
         std::move(credential),
         std::move(tokenRequestContext),
         enableTenantDiscovery,
-        std::move(provider));
+        std::move(cache));
     policies.FinalAuthPolicy = std::make_unique<SessionSigningPolicy>(std::move(accountName));
     return policies;
   }
