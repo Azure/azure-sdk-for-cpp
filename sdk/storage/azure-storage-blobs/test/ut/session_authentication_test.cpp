@@ -466,18 +466,18 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_EQ(credential->GetTokenCount, 1);
   }
 
-  TEST(SessionAuthenticationTest, SharedProviderCachesPerContainer)
+  TEST(SessionAuthenticationTest, SharedCacheCachesPerContainer)
   {
     auto credential = std::make_shared<SessionTestCredential>();
     auto state = std::make_shared<SessionTestState>();
-    Blobs::BlobClientOptions providerOptions;
-    EnableSessions(providerOptions, state);
-    providerOptions.Session.AccountName = "account";
-    auto provider = std::make_shared<Blobs::ContainerSessionProvider>(
-        "https://account.blob.core.windows.net", credential, providerOptions);
+    Blobs::BlobClientOptions cacheOptions;
+    EnableSessions(cacheOptions, state);
+    cacheOptions.Session.AccountName = "account";
+    auto cache = std::make_shared<Blobs::TokenCredentialSessionCache>(
+        "https://account.blob.core.windows.net", credential, cacheOptions);
 
-    auto clientOptions = providerOptions;
-    clientOptions.Session.Provider = provider;
+    auto clientOptions = cacheOptions;
+    clientOptions.Session.Cache = cache;
     Blobs::BlobServiceClient serviceClient(
         "https://account.blob.core.windows.net", credential, clientOptions);
     auto first = serviceClient.GetBlobContainerClient("container1").GetBlobClient("blob1");
@@ -495,18 +495,18 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_EQ(state->CreateSessionVersions[1], Blobs::_detail::ApiVersion);
   }
 
-  TEST(SessionAuthenticationTest, SharedProviderSupportsIndependentClients)
+  TEST(SessionAuthenticationTest, SharedCacheSupportsIndependentClients)
   {
     auto credential = std::make_shared<SessionTestCredential>();
     auto state = std::make_shared<SessionTestState>();
-    Blobs::BlobClientOptions providerOptions;
-    EnableSessions(providerOptions, state);
-    providerOptions.Session.AccountName = "account";
-    auto provider = std::make_shared<Blobs::ContainerSessionProvider>(
-        "https://account.blob.core.windows.net", credential, providerOptions);
+    Blobs::BlobClientOptions cacheOptions;
+    EnableSessions(cacheOptions, state);
+    cacheOptions.Session.AccountName = "account";
+    auto cache = std::make_shared<Blobs::TokenCredentialSessionCache>(
+        "https://account.blob.core.windows.net", credential, cacheOptions);
 
-    auto clientOptions = providerOptions;
-    clientOptions.Session.Provider = provider;
+    auto clientOptions = cacheOptions;
+    clientOptions.Session.Cache = cache;
     Blobs::BlobClient first(
         "https://account.blob.core.windows.net/container/blob1", credential, clientOptions);
     Blobs::BlobClient second(
@@ -522,14 +522,14 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_EQ(state->AuthorizationHeaders[2].find("Session "), 0U);
   }
 
-  TEST(SessionAuthenticationTest, ExplicitProviderSupportsCustomEndpoint)
+  TEST(SessionAuthenticationTest, ExplicitCacheSupportsCustomEndpoint)
   {
     auto credential = std::make_shared<SessionTestCredential>();
     auto state = std::make_shared<SessionTestState>();
     Blobs::BlobClientOptions options;
     EnableSessions(options, state);
     options.Session.AccountName = "account";
-    options.Session.Provider = std::make_shared<Blobs::ContainerSessionProvider>(
+    options.Session.Cache = std::make_shared<Blobs::TokenCredentialSessionCache>(
         "https://storage.contoso.com", credential, options);
 
     Blobs::BlobClient client("https://storage.contoso.com/container/blob", credential, options);
@@ -541,14 +541,14 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_EQ(state->AuthorizationHeaders[1].find("Session token-container:"), 0U);
   }
 
-  TEST(SessionAuthenticationTest, ExplicitProviderSupportsPathStyleEndpoint)
+  TEST(SessionAuthenticationTest, ExplicitCacheSupportsPathStyleEndpoint)
   {
     auto credential = std::make_shared<SessionTestCredential>();
     auto state = std::make_shared<SessionTestState>();
     Blobs::BlobClientOptions options;
     EnableSessions(options, state);
     options.Session.AccountName = "account";
-    options.Session.Provider = std::make_shared<Blobs::ContainerSessionProvider>(
+    options.Session.Cache = std::make_shared<Blobs::TokenCredentialSessionCache>(
         "https://localhost/account", credential, options);
 
     Blobs::BlobClient client("https://localhost/account/container/blob", credential, options);
@@ -560,7 +560,7 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_EQ(state->AuthorizationHeaders[1].find("Session token-account/container:"), 0U);
   }
 
-  TEST(SessionAuthenticationTest, CustomEndpointRequiresAccountNameAndProvider)
+  TEST(SessionAuthenticationTest, CustomEndpointRequiresAccountNameAndCache)
   {
     auto credential = std::make_shared<SessionTestCredential>();
     Blobs::BlobClientOptions options;
@@ -609,7 +609,7 @@ namespace Azure { namespace Storage { namespace Test {
         std::invalid_argument);
   }
 
-  TEST(SessionAuthenticationTest, DefaultProviderCachesSoftFailure)
+  TEST(SessionAuthenticationTest, DefaultCacheCachesSoftFailure)
   {
     auto credential = std::make_shared<SessionTestCredential>();
     auto state = std::make_shared<SessionTestState>();
@@ -773,7 +773,7 @@ namespace Azure { namespace Storage { namespace Test {
     options.Session.Mode = Blobs::SessionMode::Enabled;
     auto sessionRequestCount = std::make_shared<std::atomic<int>>(0);
     options.PerRetryPolicies.emplace_back(CreateSessionRequestCountingPolicy(sessionRequestCount));
-    options.Session.Provider = std::make_shared<Blobs::ContainerSessionProvider>(
+    options.Session.Cache = std::make_shared<Blobs::TokenCredentialSessionCache>(
         GetBlobServiceUrl(), credential, options);
     options.Session.AccountName = m_accountName;
     Blobs::BlobClient firstClient(blobClient.GetUrl(), credential, options);

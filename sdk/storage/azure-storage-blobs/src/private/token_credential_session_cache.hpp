@@ -28,12 +28,14 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     Azure::DateTime ExpiresOn;
   };
 
-  class TokenCredentialSessionProvider final {
+  class TokenCredentialSessionCache final {
   public:
-    TokenCredentialSessionProvider(
+    TokenCredentialSessionCache(
         const std::string& serviceUrl,
         std::shared_ptr<const Azure::Core::Credentials::TokenCredential> credential,
         const BlobClientOptions& options);
+
+    const Azure::Core::Url& GetServiceUrl() const { return m_serviceUrl; }
 
     Azure::Nullable<SessionTokenInfo> GetSession(
         const SessionContext& sessionContext,

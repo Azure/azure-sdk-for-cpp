@@ -39,6 +39,8 @@ namespace Azure { namespace Storage { namespace Sas {
       std::string result;
       for (const auto& pair : queryParameters)
       {
+        _detail::ValidateSasField(pair.first);
+        _detail::ValidateSasField(pair.second);
         result += "\n" + pair.first + ":" + pair.second;
       }
       return result;
@@ -49,6 +51,8 @@ namespace Azure { namespace Storage { namespace Sas {
       std::string result;
       for (const auto& pair : headers)
       {
+        _detail::ValidateSasField(pair.first);
+        _detail::ValidateSasField(pair.second);
         result += pair.first + ":" + pair.second + "\n";
       }
       return result;
@@ -194,6 +198,17 @@ namespace Azure { namespace Storage { namespace Sas {
             Azure::DateTime::DateFormat::Rfc3339, Azure::DateTime::TimeFractionFormat::Truncate)
         : "";
 
+    _detail::ValidateSasField(Permissions);
+    _detail::ValidateSasField(canonicalName);
+    _detail::ValidateSasField(Identifier);
+    _detail::ValidateSasField(IPRange);
+    _detail::ValidateSasField(EncryptionScope);
+    _detail::ValidateSasField(CacheControl);
+    _detail::ValidateSasField(ContentDisposition);
+    _detail::ValidateSasField(ContentEncoding);
+    _detail::ValidateSasField(ContentLanguage);
+    _detail::ValidateSasField(ContentType);
+
     std::string stringToSign = Permissions + "\n" + startsOnStr + "\n" + expiresOnStr + "\n"
         + canonicalName + "\n" + Identifier + "\n" + (IPRange.HasValue() ? IPRange.Value() : "")
         + "\n" + protocol + "\n" + SasVersion + "\n" + resource + "\n" + "\n" + EncryptionScope
@@ -279,6 +294,25 @@ namespace Azure { namespace Storage { namespace Sas {
         Azure::DateTime::DateFormat::Rfc3339, Azure::DateTime::TimeFractionFormat::Truncate);
     std::string signedExpiresOnStr = userDelegationKey.SignedExpiresOn.ToString(
         Azure::DateTime::DateFormat::Rfc3339, Azure::DateTime::TimeFractionFormat::Truncate);
+
+    _detail::ValidateSasField(Permissions);
+    _detail::ValidateSasField(canonicalName);
+    _detail::ValidateSasField(userDelegationKey.SignedObjectId);
+    _detail::ValidateSasField(userDelegationKey.SignedTenantId);
+    _detail::ValidateSasField(userDelegationKey.SignedService);
+    _detail::ValidateSasField(userDelegationKey.SignedVersion);
+    _detail::ValidateSasField(PreauthorizedAgentObjectId);
+    _detail::ValidateSasField(AgentObjectId);
+    _detail::ValidateSasField(CorrelationId);
+    _detail::ValidateSasField(userDelegationKey.SignedDelegatedUserTid);
+    _detail::ValidateSasField(DelegatedUserObjectId);
+    _detail::ValidateSasField(IPRange);
+    _detail::ValidateSasField(EncryptionScope);
+    _detail::ValidateSasField(CacheControl);
+    _detail::ValidateSasField(ContentDisposition);
+    _detail::ValidateSasField(ContentEncoding);
+    _detail::ValidateSasField(ContentLanguage);
+    _detail::ValidateSasField(ContentType);
 
     std::string stringToSign = Permissions + "\n" + startsOnStr + "\n" + expiresOnStr + "\n"
         + canonicalName + "\n" + userDelegationKey.SignedObjectId + "\n"
@@ -420,6 +454,17 @@ namespace Azure { namespace Storage { namespace Sas {
             Azure::DateTime::DateFormat::Rfc3339, Azure::DateTime::TimeFractionFormat::Truncate)
         : "";
 
+    _detail::ValidateSasField(Permissions);
+    _detail::ValidateSasField(canonicalName);
+    _detail::ValidateSasField(Identifier);
+    _detail::ValidateSasField(IPRange);
+    _detail::ValidateSasField(EncryptionScope);
+    _detail::ValidateSasField(CacheControl);
+    _detail::ValidateSasField(ContentDisposition);
+    _detail::ValidateSasField(ContentEncoding);
+    _detail::ValidateSasField(ContentLanguage);
+    _detail::ValidateSasField(ContentType);
+
     return Permissions + "\n" + startsOnStr + "\n" + expiresOnStr + "\n" + canonicalName + "\n"
         + Identifier + "\n" + (IPRange.HasValue() ? IPRange.Value() : "") + "\n" + protocol + "\n"
         + SasVersion + "\n" + resource + "\n" + "\n" + EncryptionScope + "\n" + CacheControl + "\n"
@@ -448,6 +493,25 @@ namespace Azure { namespace Storage { namespace Sas {
         Azure::DateTime::DateFormat::Rfc3339, Azure::DateTime::TimeFractionFormat::Truncate);
     std::string signedExpiresOnStr = userDelegationKey.SignedExpiresOn.ToString(
         Azure::DateTime::DateFormat::Rfc3339, Azure::DateTime::TimeFractionFormat::Truncate);
+
+    _detail::ValidateSasField(Permissions);
+    _detail::ValidateSasField(canonicalName);
+    _detail::ValidateSasField(userDelegationKey.SignedObjectId);
+    _detail::ValidateSasField(userDelegationKey.SignedTenantId);
+    _detail::ValidateSasField(userDelegationKey.SignedService);
+    _detail::ValidateSasField(userDelegationKey.SignedVersion);
+    _detail::ValidateSasField(PreauthorizedAgentObjectId);
+    _detail::ValidateSasField(AgentObjectId);
+    _detail::ValidateSasField(CorrelationId);
+    _detail::ValidateSasField(userDelegationKey.SignedDelegatedUserTid);
+    _detail::ValidateSasField(DelegatedUserObjectId);
+    _detail::ValidateSasField(IPRange);
+    _detail::ValidateSasField(EncryptionScope);
+    _detail::ValidateSasField(CacheControl);
+    _detail::ValidateSasField(ContentDisposition);
+    _detail::ValidateSasField(ContentEncoding);
+    _detail::ValidateSasField(ContentLanguage);
+    _detail::ValidateSasField(ContentType);
 
     return Permissions + "\n" + startsOnStr + "\n" + expiresOnStr + "\n" + canonicalName + "\n"
         + userDelegationKey.SignedObjectId + "\n" + userDelegationKey.SignedTenantId + "\n"
