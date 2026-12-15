@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-#include "token_credential_session_provider.hpp"
+#include "token_credential_session_cache.hpp"
 
 #include "package_version.hpp"
 
@@ -28,7 +28,7 @@ constexpr auto SessionFailureCooldown = std::chrono::minutes(5);
 
 namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
 
-  std::string TokenCredentialSessionProvider::GetContainerUrl(const Azure::Core::Url& url) const
+  std::string TokenCredentialSessionCache::GetContainerUrl(const Azure::Core::Url& url) const
   {
     const auto& path = url.GetPath();
     const auto& servicePath = m_serviceUrl.GetPath();
@@ -55,8 +55,8 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     return containerUrl.GetAbsoluteUrl();
   }
 
-  std::shared_ptr<TokenCredentialSessionProvider::CacheEntry>
-  TokenCredentialSessionProvider::GetCacheEntry(const std::string& containerUrl)
+  std::shared_ptr<TokenCredentialSessionCache::CacheEntry>
+  TokenCredentialSessionCache::GetCacheEntry(const std::string& containerUrl)
   {
     std::lock_guard<std::mutex> lock(m_cacheMutex);
     auto& entry = m_cache[containerUrl];
@@ -67,7 +67,7 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     return entry;
   }
 
-  SessionTokenInfo TokenCredentialSessionProvider::CreateSession(
+  SessionTokenInfo TokenCredentialSessionCache::CreateSession(
       const std::string& containerUrl,
       const Azure::Core::Context& context)
   {
@@ -142,7 +142,7 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     return session;
   }
 
-  TokenCredentialSessionProvider::TokenCredentialSessionProvider(
+  TokenCredentialSessionCache::TokenCredentialSessionCache(
       const std::string& serviceUrl,
       std::shared_ptr<const Azure::Core::Credentials::TokenCredential> credential,
       const BlobClientOptions& options)
@@ -177,27 +177,16 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
         _internal::BuildHttpPipelinePolicies(options, std::move(pipelineOptions)));
   }
 
-  Azure::Nullable<SessionTokenInfo> TokenCredentialSessionProvider::GetSession(
+  Azure::Nullable<SessionTokenInfo> TokenCredentialSessionCache::GetSession(
       const SessionContext& sessionContext,
       const Azure::Core::Context& context)
   {
-    const auto& url = sessionContext.Url;
-    if (url.GetHost() != m_serviceUrl.GetHost())
+    const auto containerUrl = GetContainerUrl(sessionContext.Url);
+    if (containerUrl.empty())
     {
       return {};
     }
-    const auto query = url.GetQueryParameters();
-    if (query.count("comp") != 0 || query.count("restype") != 0)
-    {
-      return {};
-    }
-    const auto containerUrl = GetContainerUrl(url);
-    if (containerUrl.empty()
-        || url.GetPath().size() <= Azure::Core::Url(containerUrl).GetPath().size())
-    {
-      return {};
-    }
-    // One cache entry per container, shared by every caller using this provider.
+    // One cache entry per container, shared by every caller using this cache.
     auto entry = GetCacheEntry(containerUrl);
     // Released automatically on every return or throw, including after CreateSession fails.
     std::unique_lock<std::timed_mutex> sessionCreationLock(
@@ -300,7 +289,7 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     }
   }
 
-  void TokenCredentialSessionProvider::InvalidateSession(
+  void TokenCredentialSessionCache::InvalidateSession(
       const SessionContext& sessionContext,
       const SessionTokenInfo& session)
   {
@@ -309,7 +298,16 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     {
       return;
     }
-    auto entry = GetCacheEntry(containerUrl);
+    std::shared_ptr<CacheEntry> entry;
+    {
+      std::lock_guard<std::mutex> lock(m_cacheMutex);
+      const auto it = m_cache.find(containerUrl);
+      if (it == m_cache.end())
+      {
+        return;
+      }
+      entry = it->second;
+    }
     std::lock_guard<std::mutex> lock(entry->Mutex);
     if (entry->Current.HasValue() && entry->Current.Value().Token == session.Token)
     {
