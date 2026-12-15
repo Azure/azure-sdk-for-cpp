@@ -174,16 +174,14 @@ function NewServicePrincipalWrapper([string]$subscription, [string]$resourceGrou
             $password = New-Object -TypeName "Microsoft.Azure.PowerShell.Cmdlets.Resources.MSGraph.Models.ApiV10.MicrosoftGraphPasswordCredential"
             $password.DisplayName = "Password for $displayName"
             $credential = Retry { New-AzADSpCredential -PasswordCredentials $password -ServicePrincipalObject $servicePrincipal }
-            $spPassword = ConvertTo-SecureStringValue $credential.SecretText
-            $credential = $null
+            $spPassword = ConvertTo-SecureString $credential.SecretText -AsPlainText -Force
             $appId = $servicePrincipal.AppId
         } else {
             Write-Verbose "Creating service principal credential via MS Graph API"
             # In 5.2.0 the password credential issue was fixed (see https://github.com/Azure/azure-powershell/pull/16690) but the
             # parameter set was changed making the above call fail due to a missing ServicePrincipalId parameter.
             $credential = Retry { $servicePrincipal | New-AzADSpCredential }
-            $spPassword = ConvertTo-SecureStringValue $credential.SecretText
-            $credential = $null
+            $spPassword = ConvertTo-SecureString $credential.SecretText -AsPlainText -Force
             $appId = $servicePrincipal.AppId
         }
     }
@@ -477,13 +475,8 @@ try {
         $null = Disable-AzContextAutosave -Scope Process
 
         Log "Logging into service principal '$ProvisionerApplicationId'."
-        $provisionerSecret = ConvertTo-SecureStringValue $ProvisionerApplicationSecret
-        $ProvisionerApplicationSecret = $null
-        $null = $PSBoundParameters.Remove('ProvisionerApplicationSecret')
+        $provisionerSecret = ConvertTo-SecureString -String $ProvisionerApplicationSecret -AsPlainText -Force
         $provisionerCredential = [System.Management.Automation.PSCredential]::new($ProvisionerApplicationId, $provisionerSecret)
-        $exitActions += {
-            $provisionerSecret.Dispose()
-        }
 
         # Use the given subscription ID if provided.
         $subscriptionArgs = if ($SubscriptionId) {
