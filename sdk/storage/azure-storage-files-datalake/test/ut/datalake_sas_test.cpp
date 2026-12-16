@@ -1121,4 +1121,49 @@ namespace Azure { namespace Storage { namespace Test {
         InitStorageClientOptions<Files::DataLake::DataLakeClientOptions>());
     EXPECT_THROW(fileClient2.Download(downloadOptions), StorageException);
   }
+
+  TEST(DataLakeSasBuilderTest, NewlineInFieldsThrows)
+  {
+    const std::string accountKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+    const StorageSharedKeyCredential credential("account", accountKey);
+
+    Sas::DataLakeSasBuilder baseBuilder;
+    baseBuilder.Protocol = Sas::SasProtocol::HttpsOnly;
+    baseBuilder.ExpiresOn = Azure::DateTime(2026, 1, 1, 11, 0, 0);
+    baseBuilder.FileSystemName = "filesystem";
+    baseBuilder.Path = "path";
+    baseBuilder.Resource = Sas::DataLakeSasResource::File;
+    baseBuilder.SetPermissions(Sas::DataLakeSasPermissions::Read);
+
+    Files::DataLake::Models::UserDelegationKey baseKey;
+    baseKey.SignedObjectId = "oid";
+    baseKey.SignedTenantId = "tid";
+    baseKey.SignedStartsOn = Azure::DateTime(2026, 1, 1, 10, 0, 0);
+    baseKey.SignedExpiresOn = Azure::DateTime(2026, 1, 1, 12, 0, 0);
+    baseKey.SignedService = "b";
+    baseKey.SignedVersion = "2026-04-06";
+    baseKey.Value = accountKey;
+
+    EXPECT_NO_THROW(baseBuilder.GenerateSasToken(credential));
+    EXPECT_NO_THROW(baseBuilder.GenerateSasToken(baseKey, "account"));
+
+    {
+      auto builder = baseBuilder;
+      builder.Path = "path\n";
+      EXPECT_THROW(builder.GenerateSasToken(credential), std::invalid_argument);
+      EXPECT_THROW(builder.GenerateSasStringToSign(credential), std::invalid_argument);
+    }
+    {
+      auto builder = baseBuilder;
+      builder.CorrelationId = "id\n";
+      EXPECT_THROW(builder.GenerateSasToken(baseKey, "account"), std::invalid_argument);
+      EXPECT_THROW(builder.GenerateSasStringToSign(baseKey, "account"), std::invalid_argument);
+    }
+    {
+      auto builder = baseBuilder;
+      builder.RequestHeaders["key"] = "value\n";
+      EXPECT_THROW(builder.GenerateSasToken(baseKey, "account"), std::invalid_argument);
+      EXPECT_THROW(builder.GenerateSasStringToSign(baseKey, "account"), std::invalid_argument);
+    }
+  }
 }}} // namespace Azure::Storage::Test

@@ -26,12 +26,12 @@
 
 namespace Azure { namespace Storage { namespace Blobs {
 
-  class ContainerSessionProvider;
-  class SessionProvider;
+  class SessionCache;
+  class TokenCredentialSessionCache;
 
   namespace _detail {
     class SessionAuthenticationPolicy;
-    class TokenCredentialSessionProvider;
+    class TokenCredentialSessionCache;
   } // namespace _detail
 
   /**
@@ -54,8 +54,11 @@ namespace Azure { namespace Storage { namespace Blobs {
     /**
      * @brief Prefers session authentication for eligible requests.
      *
-     * @note The client can fall back to bearer authentication while acquiring a session, when
-     * session creation is temporarily unavailable, or when the service rejects a session.
+     * @note Requests without a usable cached session will wait for an in-flight acquisition, 
+     * if one exists (for the same container within the same cache)
+     * rather than immediately falling back to bearer authentication.
+     * Bearer authentication is used when session acquisition is temporarily unavailable,
+     * or when the service rejects a session.
      */
     Enabled,
   };
@@ -75,18 +78,18 @@ namespace Azure { namespace Storage { namespace Blobs {
     /**
      * @brief Account name used when signing requests. Required when it cannot be inferred from URL.
      *
-     * For custom endpoints, both AccountName and Provider must be specified.
+     * For custom endpoints, both AccountName and Cache must be specified.
      */
     std::string AccountName;
 
     /**
-     * @brief Optional provider whose session cache can be shared by multiple clients.
+     * @brief Optional session cache that can be shared by multiple clients.
      *
-     * When unset, each independently constructed client creates its own provider. Clients derived
-     * from that client share its provider and cache. For custom endpoints, both Provider and
-     * AccountName must be specified.
+     * When unset, each independently constructed client creates its own cache. Clients derived
+     * from that client share its cache. For custom endpoints, both Cache and AccountName must be
+     * specified.
      */
-    std::shared_ptr<SessionProvider> Provider;
+    std::shared_ptr<SessionCache> Cache;
   };
 
   /**
@@ -382,42 +385,42 @@ namespace Azure { namespace Storage { namespace Blobs {
   };
 
   /**
-   * @brief Base type for providers that own and cache persisted sessions.
+   * @brief Base type for caches that acquire and store persisted sessions.
    *
-   * Session providers can be shared by multiple clients through #SessionOptions::Provider.
-   * Use #ContainerSessionProvider for TokenCredential-based session authentication.
+   * Session caches can be shared by multiple clients through #SessionOptions::Cache.
+   * Use #TokenCredentialSessionCache for TokenCredential-based session authentication.
    */
-  class SessionProvider {
+  class SessionCache {
   public:
-    virtual ~SessionProvider();
+    virtual ~SessionCache();
 
   private:
-    friend class ContainerSessionProvider;
+    friend class TokenCredentialSessionCache;
     friend class _detail::SessionAuthenticationPolicy;
 
-    SessionProvider();
+    SessionCache();
 
-    std::shared_ptr<_detail::TokenCredentialSessionProvider> m_provider;
+    std::shared_ptr<_detail::TokenCredentialSessionCache> m_cache;
   };
 
   /**
-   * @brief Creates and caches container-scoped sessions using a TokenCredential.
+   * @brief Acquires and caches container-scoped sessions using a TokenCredential.
    */
-  class ContainerSessionProvider final : public SessionProvider {
+  class TokenCredentialSessionCache final : public SessionCache {
   public:
     /**
-     * @brief Creates a provider backed by a TokenCredential.
+     * @brief Creates a session cache backed by a TokenCredential.
      *
      * @param serviceUrl The Blob service URL.
      * @param credential The credential used to create sessions.
      * @param options Client options used by Create Session requests.
      */
-    ContainerSessionProvider(
+    TokenCredentialSessionCache(
         const std::string& serviceUrl,
         std::shared_ptr<const Azure::Core::Credentials::TokenCredential> credential,
         const BlobClientOptions& options);
 
-    ~ContainerSessionProvider() override;
+    ~TokenCredentialSessionCache() override;
   };
 
   /**
@@ -932,14 +935,6 @@ namespace Azure { namespace Storage { namespace Blobs {
      * @brief Optional. Configures whether to do content validation for blob downloads.
      */
     Azure::Nullable<TransferValidationOptions> ValidationOptions;
-
-    /**
-     * @brief Optional. The layout endpoint to use for this download.
-     *
-     * When set, the request is sent to this endpoint while preserving the client endpoint in the
-     * Host header.
-     */
-    std::string LayoutEndpoint;
   };
 
   /**
@@ -1957,28 +1952,28 @@ namespace Azure { namespace Storage { namespace Blobs {
   {
   };
 
-  /**
-   * @brief Optional parameters for #Azure::Storage::Blobs::BlobClient::GetLayout.
-   */
-  struct GetBlobLayoutOptions final
-  {
-    /**
-     * @brief The range of bytes for which to retrieve the layout.
-     */
-    Azure::Nullable<Core::Http::HttpRange> Range;
-
-    /**
-     * @brief The continuation token for retrieving the next page.
-     */
-    Azure::Nullable<std::string> ContinuationToken;
-
-    /**
-     * @brief Access conditions for the operation.
-     */
-    BlobAccessConditions AccessConditions;
-  };
-
   namespace _detail {
+    /**
+     * @brief Optional parameters for BlobClient::GetLayout.
+     */
+    struct GetBlobLayoutOptions final
+    {
+      /**
+       * @brief The range of bytes for which to retrieve the layout.
+       */
+      Azure::Nullable<Core::Http::HttpRange> Range;
+
+      /**
+       * @brief The continuation token for retrieving the next page.
+       */
+      Azure::Nullable<std::string> ContinuationToken;
+
+      /**
+       * @brief Access conditions for the operation.
+       */
+      BlobAccessConditions AccessConditions;
+    };
+
     inline std::string TagsToString(const std::map<std::string, std::string>& tags)
     {
       return std::accumulate(

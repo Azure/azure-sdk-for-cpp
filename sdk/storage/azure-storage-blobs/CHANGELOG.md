@@ -1,15 +1,23 @@
 # Release History
 
-## 12.20.0-beta.1 (Unreleased)
+## 12.20.0-beta.2 (Unreleased)
+
+### Features Added
+
+### Breaking Changes
+
+### Bugs Fixed
+
+- Allowed session authentication for blob downloads using structured-message format.
+
+### Other Changes
+
+## 12.20.0-beta.1 (2026-11-06)
 
 ### Features Added
 
 - Added support for persisted session authentication for eligible blob download requests.
-- Added `BlobClient::GetLayout` and related options and response types for retrieving locality
-  endpoints, byte ranges, and blob properties. Ranges are exposed directly through
-  `Models::BlobLayoutInfo::Ranges` as a vector of `Models::BlobLayoutRange`.
-- Added `DownloadBlobOptions::LayoutEndpoint` for one-shot download routing and
-  `DownloadBlobToOptions::LayoutAwareRouting` (`Auto`, `Disabled`, `Enabled`; default `Disabled`) for
+- Added `DownloadBlobToOptions::LayoutAwareRouting` (`Auto`, `Disabled`, `Enabled`; default `Disabled`) for
   managed downloads.
 - Added `Models::DownloadHint` and `Models::DownloadBlobDetails::DownloadHint`.
 

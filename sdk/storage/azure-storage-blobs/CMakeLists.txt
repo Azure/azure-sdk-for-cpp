@@ -80,8 +80,8 @@ set(
     src/private/package_version.hpp
     src/private/session_authentication_policy.cpp
     src/private/session_authentication_policy.hpp
-    src/private/token_credential_session_provider.cpp
-    src/private/token_credential_session_provider.hpp
+    src/private/token_credential_session_cache.cpp
+    src/private/token_credential_session_cache.hpp
     src/rest_client.cpp
 )
 

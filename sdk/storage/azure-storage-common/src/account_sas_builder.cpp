@@ -9,7 +9,7 @@
 
 namespace Azure { namespace Storage { namespace Sas {
   namespace {
-    constexpr static const char* SasVersion = "2026-10-06";
+    constexpr static const char* SasVersion = "2027-03-07";
   }
 
   void AccountSasBuilder::SetPermissions(AccountSasPermissions permissions)
@@ -111,6 +111,11 @@ namespace Azure { namespace Storage { namespace Sas {
     std::string expiresOnStr = ExpiresOn.ToString(
         Azure::DateTime::DateFormat::Rfc3339, Azure::DateTime::TimeFractionFormat::Truncate);
 
+    _detail::ValidateSasField(credential.AccountName);
+    _detail::ValidateSasField(Permissions);
+    _detail::ValidateSasField(IPRange);
+    _detail::ValidateSasField(EncryptionScope);
+
     std::string stringToSign = credential.AccountName + "\n" + Permissions + "\n" + services + "\n"
         + resourceTypes + "\n" + startsOnStr + "\n" + expiresOnStr + "\n"
         + (IPRange.HasValue() ? IPRange.Value() : "") + "\n" + protocol + "\n" + SasVersion + "\n"
@@ -183,6 +188,11 @@ namespace Azure { namespace Storage { namespace Sas {
         : "";
     std::string expiresOnStr = ExpiresOn.ToString(
         Azure::DateTime::DateFormat::Rfc3339, Azure::DateTime::TimeFractionFormat::Truncate);
+
+    _detail::ValidateSasField(credential.AccountName);
+    _detail::ValidateSasField(Permissions);
+    _detail::ValidateSasField(IPRange);
+    _detail::ValidateSasField(EncryptionScope);
 
     return credential.AccountName + "\n" + Permissions + "\n" + services + "\n" + resourceTypes
         + "\n" + startsOnStr + "\n" + expiresOnStr + "\n"

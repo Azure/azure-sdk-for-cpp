@@ -16,6 +16,11 @@ namespace Azure { namespace Core { namespace Http { namespace _internal {
 
 namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
 
+  struct SessionContext final
+  {
+    Azure::Core::Url Url;
+  };
+
   struct SessionTokenInfo final
   {
     std::string Token;
@@ -23,29 +28,30 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     Azure::DateTime ExpiresOn;
   };
 
-  class TokenCredentialSessionProvider final {
+  class TokenCredentialSessionCache final {
   public:
-    TokenCredentialSessionProvider(
+    TokenCredentialSessionCache(
         const std::string& serviceUrl,
         std::shared_ptr<const Azure::Core::Credentials::TokenCredential> credential,
         const BlobClientOptions& options);
 
+    const Azure::Core::Url& GetServiceUrl() const { return m_serviceUrl; }
+
     Azure::Nullable<SessionTokenInfo> GetSession(
-        const Azure::Core::Http::Request& request,
+        const SessionContext& sessionContext,
         const Azure::Core::Context& context);
 
-    void InvalidateSession(
-        const Azure::Core::Http::Request& request,
-        const SessionTokenInfo& session);
-
-    bool IsRequestEligible(const Azure::Core::Http::Request& request) const;
+    void InvalidateSession(const SessionContext& sessionContext, const SessionTokenInfo& session);
 
   private:
     struct CacheEntry
     {
       std::mutex Mutex;
+      // Serializes initial creation and refresh for this container.
+      std::timed_mutex SessionCreationMutex;
       Azure::Nullable<SessionTokenInfo> Current;
       Azure::DateTime CooldownUntil;
+      // When the last Create Session attempt began, used to suppress rapid retries.
       Azure::DateTime LastRefreshStarted;
     };
 
@@ -54,7 +60,7 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     std::mutex m_cacheMutex;
     std::map<std::string, std::shared_ptr<CacheEntry>> m_cache;
 
-    std::string GetContainerUrl(const Azure::Core::Http::Request& request) const;
+    std::string GetContainerUrl(const Azure::Core::Url& url) const;
     std::shared_ptr<CacheEntry> GetCacheEntry(const std::string& containerUrl);
     SessionTokenInfo CreateSession(
         const std::string& containerUrl,

@@ -5,6 +5,7 @@
 
 #include <azure/storage/blobs.hpp>
 #include <azure/storage/common/internal/shared_key_policy.hpp>
+#include <azure/storage/common/internal/structured_message_encoding_stream.hpp>
 
 #include <atomic>
 #include <list>
@@ -157,10 +158,41 @@ namespace Azure { namespace Storage { namespace Test {
           return CreateResponse(Azure::Core::Http::HttpStatusCode::NotFound, "Not Found");
         }
 
-        auto response = CreateResponse(Azure::Core::Http::HttpStatusCode::Ok, "OK");
-        response->SetHeader("Content-Length", "0");
+        std::vector<uint8_t> body;
+        if (query.count("comp") != 0 && query.at("comp") == "tags")
+        {
+          const std::string tagsBody = "<Tags><TagSet/></Tags>";
+          body.assign(tagsBody.begin(), tagsBody.end());
+        }
+        const auto structuredBody = request.GetHeader("x-ms-structured-body");
+        if (structuredBody.HasValue())
+        {
+          const std::vector<uint8_t> content{'s', 'e', 's', 's', 'i', 'o', 'n'};
+          Azure::Core::IO::MemoryBodyStream stream(content);
+          Azure::Storage::_internal::StructuredMessageEncodingStreamOptions encodingOptions;
+          encodingOptions.Flags = Azure::Storage::_internal::StructuredMessageFlags::Crc64;
+          Azure::Storage::_internal::StructuredMessageEncodingStream encoded(
+              &stream, encodingOptions);
+          body = encoded.ReadToEnd();
+        }
+        const auto bodyLength = body.size();
+        auto response
+            = CreateResponse(Azure::Core::Http::HttpStatusCode::Ok, "OK", std::move(body));
+        response->SetHeader("Content-Length", std::to_string(bodyLength));
+        if (structuredBody.HasValue())
+        {
+          response->SetHeader("x-ms-structured-body", structuredBody.Value());
+          response->SetHeader("x-ms-structured-content-length", "7");
+        }
+        response->SetHeader("ETag", "\"0x1\"");
+        response->SetHeader("Last-Modified", "Mon, 01 Jan 2024 00:00:00 GMT");
         response->SetHeader("x-ms-creation-time", "Mon, 01 Jan 2024 00:00:00 GMT");
         response->SetHeader("x-ms-server-encrypted", "true");
+        response->SetHeader("x-ms-request-server-encrypted", "true");
+        response->SetHeader("x-ms-lease-state", "available");
+        response->SetHeader("x-ms-lease-status", "unlocked");
+        response->SetHeader("x-ms-has-immutability-policy", "false");
+        response->SetHeader("x-ms-has-legal-hold", "false");
         return response;
       }
 
@@ -302,6 +334,65 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_TRUE(state->SessionSignaturesValid[0]);
   }
 
+  TEST(SessionAuthenticationTest, SignsStructuredDownloads)
+  {
+    for (const bool ranged : {false, true})
+    {
+      SCOPED_TRACE(ranged);
+      auto credential = std::make_shared<SessionTestCredential>();
+      auto state = std::make_shared<SessionTestState>();
+      Blobs::BlobClientOptions options;
+      EnableSessions(options, state);
+      options.Session.AccountName = "account";
+
+      Blobs::BlobClient client(
+          "https://account.blob.core.windows.net/container/blob", credential, options);
+      Blobs::DownloadBlobOptions downloadOptions;
+      Blobs::TransferValidationOptions validationOptions;
+      validationOptions.Algorithm = StorageChecksumAlgorithm::Crc64;
+      downloadOptions.ValidationOptions = validationOptions;
+      if (ranged)
+      {
+        downloadOptions.Range = Azure::Core::Http::HttpRange{0, 7};
+      }
+      const std::vector<uint8_t> content{'s', 'e', 's', 's', 'i', 'o', 'n'};
+      auto response = client.Download(downloadOptions);
+      EXPECT_EQ(response.Value.BodyStream->ReadToEnd(), content);
+
+      ASSERT_EQ(state->AuthorizationHeaders.size(), 2U);
+      EXPECT_EQ(state->AuthorizationHeaders[1].find("Session token-container:"), 0U);
+      ASSERT_EQ(state->SessionSignaturesValid.size(), 1U);
+      EXPECT_TRUE(state->SessionSignaturesValid[0]);
+      EXPECT_EQ(credential->GetTokenCount, 1);
+    }
+  }
+
+  TEST(SessionAuthenticationTest, StructuredDownloadFallsBackToBearerAfter401)
+  {
+    auto credential = std::make_shared<SessionTestCredential>();
+    auto state = std::make_shared<SessionTestState>();
+    state->RejectFirstSessionRequest = true;
+    Blobs::BlobClientOptions options;
+    EnableSessions(options, state);
+    options.Session.AccountName = "account";
+    Blobs::TransferValidationOptions validationOptions;
+    validationOptions.Algorithm = StorageChecksumAlgorithm::Crc64;
+    options.DownloadValidationOptions = validationOptions;
+
+    Blobs::BlobClient client(
+        "https://account.blob.core.windows.net/container/blob", credential, options);
+    const std::vector<uint8_t> content{'s', 'e', 's', 's', 'i', 'o', 'n'};
+    auto response = client.Download();
+    EXPECT_EQ(response.Value.BodyStream->ReadToEnd(), content);
+
+    ASSERT_EQ(state->AuthorizationHeaders.size(), 3U);
+    EXPECT_EQ(state->AuthorizationHeaders[1].find("Session token-container:"), 0U);
+    EXPECT_EQ(state->AuthorizationHeaders[2].find("Bearer "), 0U);
+    ASSERT_EQ(state->SessionSignaturesValid.size(), 1U);
+    EXPECT_TRUE(state->SessionSignaturesValid[0]);
+    EXPECT_EQ(credential->GetTokenCount, 2);
+  }
+
   TEST(SessionAuthenticationTest, FallsBackToBearerAfter401)
   {
     auto credential = std::make_shared<SessionTestCredential>();
@@ -375,18 +466,18 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_EQ(credential->GetTokenCount, 1);
   }
 
-  TEST(SessionAuthenticationTest, SharedProviderCachesPerContainer)
+  TEST(SessionAuthenticationTest, SharedCacheCachesPerContainer)
   {
     auto credential = std::make_shared<SessionTestCredential>();
     auto state = std::make_shared<SessionTestState>();
-    Blobs::BlobClientOptions providerOptions;
-    EnableSessions(providerOptions, state);
-    providerOptions.Session.AccountName = "account";
-    auto provider = std::make_shared<Blobs::ContainerSessionProvider>(
-        "https://account.blob.core.windows.net", credential, providerOptions);
+    Blobs::BlobClientOptions cacheOptions;
+    EnableSessions(cacheOptions, state);
+    cacheOptions.Session.AccountName = "account";
+    auto cache = std::make_shared<Blobs::TokenCredentialSessionCache>(
+        "https://account.blob.core.windows.net", credential, cacheOptions);
 
-    auto clientOptions = providerOptions;
-    clientOptions.Session.Provider = provider;
+    auto clientOptions = cacheOptions;
+    clientOptions.Session.Cache = cache;
     Blobs::BlobServiceClient serviceClient(
         "https://account.blob.core.windows.net", credential, clientOptions);
     auto first = serviceClient.GetBlobContainerClient("container1").GetBlobClient("blob1");
@@ -404,18 +495,18 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_EQ(state->CreateSessionVersions[1], Blobs::_detail::ApiVersion);
   }
 
-  TEST(SessionAuthenticationTest, SharedProviderSupportsIndependentClients)
+  TEST(SessionAuthenticationTest, SharedCacheSupportsIndependentClients)
   {
     auto credential = std::make_shared<SessionTestCredential>();
     auto state = std::make_shared<SessionTestState>();
-    Blobs::BlobClientOptions providerOptions;
-    EnableSessions(providerOptions, state);
-    providerOptions.Session.AccountName = "account";
-    auto provider = std::make_shared<Blobs::ContainerSessionProvider>(
-        "https://account.blob.core.windows.net", credential, providerOptions);
+    Blobs::BlobClientOptions cacheOptions;
+    EnableSessions(cacheOptions, state);
+    cacheOptions.Session.AccountName = "account";
+    auto cache = std::make_shared<Blobs::TokenCredentialSessionCache>(
+        "https://account.blob.core.windows.net", credential, cacheOptions);
 
-    auto clientOptions = providerOptions;
-    clientOptions.Session.Provider = provider;
+    auto clientOptions = cacheOptions;
+    clientOptions.Session.Cache = cache;
     Blobs::BlobClient first(
         "https://account.blob.core.windows.net/container/blob1", credential, clientOptions);
     Blobs::BlobClient second(
@@ -431,14 +522,14 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_EQ(state->AuthorizationHeaders[2].find("Session "), 0U);
   }
 
-  TEST(SessionAuthenticationTest, ExplicitProviderSupportsCustomEndpoint)
+  TEST(SessionAuthenticationTest, ExplicitCacheSupportsCustomEndpoint)
   {
     auto credential = std::make_shared<SessionTestCredential>();
     auto state = std::make_shared<SessionTestState>();
     Blobs::BlobClientOptions options;
     EnableSessions(options, state);
     options.Session.AccountName = "account";
-    options.Session.Provider = std::make_shared<Blobs::ContainerSessionProvider>(
+    options.Session.Cache = std::make_shared<Blobs::TokenCredentialSessionCache>(
         "https://storage.contoso.com", credential, options);
 
     Blobs::BlobClient client("https://storage.contoso.com/container/blob", credential, options);
@@ -450,14 +541,14 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_EQ(state->AuthorizationHeaders[1].find("Session token-container:"), 0U);
   }
 
-  TEST(SessionAuthenticationTest, ExplicitProviderSupportsPathStyleEndpoint)
+  TEST(SessionAuthenticationTest, ExplicitCacheSupportsPathStyleEndpoint)
   {
     auto credential = std::make_shared<SessionTestCredential>();
     auto state = std::make_shared<SessionTestState>();
     Blobs::BlobClientOptions options;
     EnableSessions(options, state);
     options.Session.AccountName = "account";
-    options.Session.Provider = std::make_shared<Blobs::ContainerSessionProvider>(
+    options.Session.Cache = std::make_shared<Blobs::TokenCredentialSessionCache>(
         "https://localhost/account", credential, options);
 
     Blobs::BlobClient client("https://localhost/account/container/blob", credential, options);
@@ -469,7 +560,7 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_EQ(state->AuthorizationHeaders[1].find("Session token-account/container:"), 0U);
   }
 
-  TEST(SessionAuthenticationTest, CustomEndpointRequiresAccountNameAndProvider)
+  TEST(SessionAuthenticationTest, CustomEndpointRequiresAccountNameAndCache)
   {
     auto credential = std::make_shared<SessionTestCredential>();
     Blobs::BlobClientOptions options;
@@ -518,7 +609,7 @@ namespace Azure { namespace Storage { namespace Test {
         std::invalid_argument);
   }
 
-  TEST(SessionAuthenticationTest, DefaultProviderCachesSoftFailure)
+  TEST(SessionAuthenticationTest, DefaultCacheCachesSoftFailure)
   {
     auto credential = std::make_shared<SessionTestCredential>();
     auto state = std::make_shared<SessionTestState>();
@@ -588,6 +679,46 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_EQ(credential->GetTokenCount, 1);
   }
 
+  TEST(SessionAuthenticationTest, NonGetRequestsUseBearerWithoutCreatingSession)
+  {
+    auto credential = std::make_shared<SessionTestCredential>();
+    auto state = std::make_shared<SessionTestState>();
+    Blobs::BlobClientOptions options;
+    EnableSessions(options, state);
+    options.Session.AccountName = "account";
+
+    Blobs::BlobClient client(
+        "https://account.blob.core.windows.net/container/blob", credential, options);
+    EXPECT_NO_THROW(client.GetProperties());
+    EXPECT_NO_THROW(client.SetMetadata({{"key", "value"}}));
+
+    EXPECT_TRUE(state->CreateSessionContainers.empty());
+    ASSERT_EQ(state->AuthorizationHeaders.size(), 2U);
+    EXPECT_EQ(state->AuthorizationHeaders[0].find("Bearer "), 0U);
+    EXPECT_EQ(state->AuthorizationHeaders[1].find("Bearer "), 0U);
+  }
+
+  TEST(SessionAuthenticationTest, SubresourceGetUsesBearerWithoutCreatingSession)
+  {
+    auto credential = std::make_shared<SessionTestCredential>();
+    auto state = std::make_shared<SessionTestState>();
+    Blobs::BlobClientOptions options;
+    EnableSessions(options, state);
+    options.Session.AccountName = "account";
+
+    Blobs::BlobContainerClient containerClient(
+        "https://account.blob.core.windows.net/container", credential, options);
+    EXPECT_NO_THROW(containerClient.GetProperties());
+
+    auto blobClient = containerClient.GetBlobClient("blob");
+    EXPECT_NO_THROW(blobClient.GetTags());
+
+    EXPECT_TRUE(state->CreateSessionContainers.empty());
+    ASSERT_EQ(state->AuthorizationHeaders.size(), 2U);
+    EXPECT_EQ(state->AuthorizationHeaders[0].find("Bearer "), 0U);
+    EXPECT_EQ(state->AuthorizationHeaders[1].find("Bearer "), 0U);
+  }
+
   TEST(SessionAuthenticationTest, DisabledModeAllowsCustomEndpointConstruction)
   {
     auto credential = std::make_shared<SessionTestCredential>();
@@ -598,8 +729,7 @@ namespace Azure { namespace Storage { namespace Test {
         Blobs::BlobClient("https://storage.contoso.com/container/blob", credential, options));
   }
 
-  class SessionAuthenticationRecordedTest : public BlobContainerClientTest {
-  };
+  class SessionAuthenticationRecordedTest : public BlobContainerClientTest {};
 
   TEST_F(SessionAuthenticationRecordedTest, DownloadsWithDefaultSessionProvider_PLAYBACKONLY_)
   {
@@ -643,7 +773,7 @@ namespace Azure { namespace Storage { namespace Test {
     options.Session.Mode = Blobs::SessionMode::Enabled;
     auto sessionRequestCount = std::make_shared<std::atomic<int>>(0);
     options.PerRetryPolicies.emplace_back(CreateSessionRequestCountingPolicy(sessionRequestCount));
-    options.Session.Provider = std::make_shared<Blobs::ContainerSessionProvider>(
+    options.Session.Cache = std::make_shared<Blobs::TokenCredentialSessionCache>(
         GetBlobServiceUrl(), credential, options);
     options.Session.AccountName = m_accountName;
     Blobs::BlobClient firstClient(blobClient.GetUrl(), credential, options);
