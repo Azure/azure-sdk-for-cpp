@@ -847,9 +847,10 @@ namespace Azure { namespace Storage { namespace Test {
       auto signature = Azure::Core::Url::Decode(
           Azure::Core::Url(blobUrl + sasToken).GetQueryParameters().find("sig")->second);
       auto stringToSign = datalakeSasBuilder.GenerateSasStringToSign(*keyCredential);
-      auto signatureFromStringToSign = Azure::Core::Convert::Base64Encode(_internal::HmacSha256(
-          std::vector<uint8_t>(stringToSign.begin(), stringToSign.end()),
-          Azure::Core::Convert::Base64Decode(accountKey)));
+      auto signatureFromStringToSign = Azure::Core::Convert::Base64Encode(
+          _internal::HmacSha256(
+              std::vector<uint8_t>(stringToSign.begin(), stringToSign.end()),
+              Azure::Core::Convert::Base64Decode(accountKey)));
       EXPECT_EQ(signature, signatureFromStringToSign);
     }
 
@@ -878,9 +879,10 @@ namespace Azure { namespace Storage { namespace Test {
           Azure::Core::Url(blobUrl + sasToken).GetQueryParameters().find("sig")->second);
       auto stringToSign
           = datalakeSasBuilder.GenerateSasStringToSign(userDelegationKey, accountName);
-      auto signatureFromStringToSign = Azure::Core::Convert::Base64Encode(_internal::HmacSha256(
-          std::vector<uint8_t>(stringToSign.begin(), stringToSign.end()),
-          Azure::Core::Convert::Base64Decode(accountKey)));
+      auto signatureFromStringToSign = Azure::Core::Convert::Base64Encode(
+          _internal::HmacSha256(
+              std::vector<uint8_t>(stringToSign.begin(), stringToSign.end()),
+              Azure::Core::Convert::Base64Decode(accountKey)));
       EXPECT_EQ(signature, signatureFromStringToSign);
     }
   }
@@ -1120,6 +1122,63 @@ namespace Azure { namespace Storage { namespace Test {
         AppendQueryParameters(Azure::Core::Url(dataLakeFileClient.GetUrl()), sasToken),
         InitStorageClientOptions<Files::DataLake::DataLakeClientOptions>());
     EXPECT_THROW(fileClient2.Download(downloadOptions), StorageException);
+  }
+
+  TEST(DataLakeSasBuilderTest, SharedKey_RequestHeadersThrows)
+  {
+    const StorageSharedKeyCredential credential(
+        "account", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
+    Sas::DataLakeSasBuilder sasBuilder;
+    sasBuilder.Protocol = Sas::SasProtocol::HttpsOnly;
+    sasBuilder.ExpiresOn = Azure::DateTime(2026, 1, 1, 11, 0, 0);
+    sasBuilder.FileSystemName = "filesystem";
+    sasBuilder.Path = "path";
+    sasBuilder.Resource = Sas::DataLakeSasResource::File;
+    sasBuilder.SetPermissions(Sas::DataLakeSasPermissions::Read);
+    sasBuilder.RequestHeaders["foo"] = "bar";
+
+    EXPECT_THROW(sasBuilder.GenerateSasToken(credential), std::invalid_argument);
+    EXPECT_THROW(sasBuilder.GenerateSasStringToSign(credential), std::invalid_argument);
+  }
+
+  TEST(DataLakeSasBuilderTest, SharedKey_RequestQueryParametersThrows)
+  {
+    const StorageSharedKeyCredential credential(
+        "account", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
+    Sas::DataLakeSasBuilder sasBuilder;
+    sasBuilder.Protocol = Sas::SasProtocol::HttpsOnly;
+    sasBuilder.ExpiresOn = Azure::DateTime(2026, 1, 1, 11, 0, 0);
+    sasBuilder.FileSystemName = "filesystem";
+    sasBuilder.Path = "path";
+    sasBuilder.Resource = Sas::DataLakeSasResource::File;
+    sasBuilder.SetPermissions(Sas::DataLakeSasPermissions::Read);
+    sasBuilder.RequestQueryParameters["hello"] = "world";
+
+    EXPECT_THROW(sasBuilder.GenerateSasToken(credential), std::invalid_argument);
+    EXPECT_THROW(sasBuilder.GenerateSasStringToSign(credential), std::invalid_argument);
+  }
+
+  TEST(DataLakeSasBuilderTest, SharedKey_EmptyRequestHeadersAndQueryParametersSucceed)
+  {
+    const StorageSharedKeyCredential credential(
+        "account", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
+    Sas::DataLakeSasBuilder baselineBuilder;
+    baselineBuilder.Protocol = Sas::SasProtocol::HttpsOnly;
+    baselineBuilder.ExpiresOn = Azure::DateTime(2026, 1, 1, 11, 0, 0);
+    baselineBuilder.FileSystemName = "filesystem";
+    baselineBuilder.Path = "path";
+    baselineBuilder.Resource = Sas::DataLakeSasResource::File;
+    baselineBuilder.SetPermissions(Sas::DataLakeSasPermissions::Read);
+
+    Sas::DataLakeSasBuilder emptyBuilder = baselineBuilder;
+    emptyBuilder.RequestHeaders = {};
+    emptyBuilder.RequestQueryParameters = {};
+
+    EXPECT_EQ(
+        baselineBuilder.GenerateSasStringToSign(credential),
+        emptyBuilder.GenerateSasStringToSign(credential));
+    EXPECT_EQ(
+        baselineBuilder.GenerateSasToken(credential), emptyBuilder.GenerateSasToken(credential));
   }
 
   TEST(DataLakeSasBuilderTest, NewlineInFieldsThrows)

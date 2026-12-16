@@ -795,9 +795,10 @@ namespace Azure { namespace Storage { namespace Test {
       auto signature = Azure::Core::Url::Decode(
           Azure::Core::Url(blobUrl + sasToken).GetQueryParameters().find("sig")->second);
       auto stringToSign = accountSasBuilder.GenerateSasStringToSign(*keyCredential);
-      auto signatureFromStringToSign = Azure::Core::Convert::Base64Encode(_internal::HmacSha256(
-          std::vector<uint8_t>(stringToSign.begin(), stringToSign.end()),
-          Azure::Core::Convert::Base64Decode(accountKey)));
+      auto signatureFromStringToSign = Azure::Core::Convert::Base64Encode(
+          _internal::HmacSha256(
+              std::vector<uint8_t>(stringToSign.begin(), stringToSign.end()),
+              Azure::Core::Convert::Base64Decode(accountKey)));
       EXPECT_EQ(signature, signatureFromStringToSign);
     }
 
@@ -815,9 +816,10 @@ namespace Azure { namespace Storage { namespace Test {
       auto signature = Azure::Core::Url::Decode(
           Azure::Core::Url(blobUrl + sasToken).GetQueryParameters().find("sig")->second);
       auto stringToSign = blobSasBuilder.GenerateSasStringToSign(*keyCredential);
-      auto signatureFromStringToSign = Azure::Core::Convert::Base64Encode(_internal::HmacSha256(
-          std::vector<uint8_t>(stringToSign.begin(), stringToSign.end()),
-          Azure::Core::Convert::Base64Decode(accountKey)));
+      auto signatureFromStringToSign = Azure::Core::Convert::Base64Encode(
+          _internal::HmacSha256(
+              std::vector<uint8_t>(stringToSign.begin(), stringToSign.end()),
+              Azure::Core::Convert::Base64Decode(accountKey)));
       EXPECT_EQ(signature, signatureFromStringToSign);
     }
 
@@ -845,9 +847,10 @@ namespace Azure { namespace Storage { namespace Test {
       auto signature = Azure::Core::Url::Decode(
           Azure::Core::Url(blobUrl + sasToken).GetQueryParameters().find("sig")->second);
       auto stringToSign = blobSasBuilder.GenerateSasStringToSign(userDelegationKey, accountName);
-      auto signatureFromStringToSign = Azure::Core::Convert::Base64Encode(_internal::HmacSha256(
-          std::vector<uint8_t>(stringToSign.begin(), stringToSign.end()),
-          Azure::Core::Convert::Base64Decode(accountKey)));
+      auto signatureFromStringToSign = Azure::Core::Convert::Base64Encode(
+          _internal::HmacSha256(
+              std::vector<uint8_t>(stringToSign.begin(), stringToSign.end()),
+              Azure::Core::Convert::Base64Decode(accountKey)));
       EXPECT_EQ(signature, signatureFromStringToSign);
     }
   }
@@ -1133,6 +1136,63 @@ namespace Azure { namespace Storage { namespace Test {
     blobSasBuilder.BlobName = "foo/bar/baz";
     sasToken = blobSasBuilder.GenerateSasToken(*keyCredential);
     VerifyBlobSasRead(blobClient, sasToken);
+  }
+
+  TEST(BlobSasBuilderTest, SharedKey_RequestHeadersThrows)
+  {
+    const StorageSharedKeyCredential credential(
+        "account", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
+    Sas::BlobSasBuilder sasBuilder;
+    sasBuilder.Protocol = Sas::SasProtocol::HttpsOnly;
+    sasBuilder.ExpiresOn = Azure::DateTime(2026, 1, 1, 11, 0, 0);
+    sasBuilder.BlobContainerName = "container";
+    sasBuilder.BlobName = "blob";
+    sasBuilder.Resource = Sas::BlobSasResource::Blob;
+    sasBuilder.SetPermissions(Sas::BlobSasPermissions::Read);
+    sasBuilder.RequestHeaders["foo"] = "bar";
+
+    EXPECT_THROW(sasBuilder.GenerateSasToken(credential), std::invalid_argument);
+    EXPECT_THROW(sasBuilder.GenerateSasStringToSign(credential), std::invalid_argument);
+  }
+
+  TEST(BlobSasBuilderTest, SharedKey_RequestQueryParametersThrows)
+  {
+    const StorageSharedKeyCredential credential(
+        "account", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
+    Sas::BlobSasBuilder sasBuilder;
+    sasBuilder.Protocol = Sas::SasProtocol::HttpsOnly;
+    sasBuilder.ExpiresOn = Azure::DateTime(2026, 1, 1, 11, 0, 0);
+    sasBuilder.BlobContainerName = "container";
+    sasBuilder.BlobName = "blob";
+    sasBuilder.Resource = Sas::BlobSasResource::Blob;
+    sasBuilder.SetPermissions(Sas::BlobSasPermissions::Read);
+    sasBuilder.RequestQueryParameters["hello"] = "world";
+
+    EXPECT_THROW(sasBuilder.GenerateSasToken(credential), std::invalid_argument);
+    EXPECT_THROW(sasBuilder.GenerateSasStringToSign(credential), std::invalid_argument);
+  }
+
+  TEST(BlobSasBuilderTest, SharedKey_EmptyRequestHeadersAndQueryParametersSucceed)
+  {
+    const StorageSharedKeyCredential credential(
+        "account", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
+    Sas::BlobSasBuilder baselineBuilder;
+    baselineBuilder.Protocol = Sas::SasProtocol::HttpsOnly;
+    baselineBuilder.ExpiresOn = Azure::DateTime(2026, 1, 1, 11, 0, 0);
+    baselineBuilder.BlobContainerName = "container";
+    baselineBuilder.BlobName = "blob";
+    baselineBuilder.Resource = Sas::BlobSasResource::Blob;
+    baselineBuilder.SetPermissions(Sas::BlobSasPermissions::Read);
+
+    Sas::BlobSasBuilder emptyBuilder = baselineBuilder;
+    emptyBuilder.RequestHeaders = {};
+    emptyBuilder.RequestQueryParameters = {};
+
+    EXPECT_EQ(
+        baselineBuilder.GenerateSasStringToSign(credential),
+        emptyBuilder.GenerateSasStringToSign(credential));
+    EXPECT_EQ(
+        baselineBuilder.GenerateSasToken(credential), emptyBuilder.GenerateSasToken(credential));
   }
 
   TEST(BlobSasBuilderTest, NewlineInFieldsThrows)
