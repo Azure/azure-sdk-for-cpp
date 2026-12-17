@@ -102,6 +102,47 @@ namespace Azure { namespace Messaging { namespace EventHubs { namespace Test {
     EXPECT_EQ(closeAttempts, 3);
   }
 
+  class ProcessorPartitionClientTest : public testing::Test {
+  protected:
+    std::vector<Models::Checkpoint> CheckpointEvent(Azure::Nullable<std::string> const& offset)
+    {
+      Models::ConsumerClientDetails details;
+      details.ConsumerGroup = DefaultConsumerGroup;
+      details.EventHubName = "event-hub";
+      details.FullyQualifiedNamespace = "example.servicebus.windows.net";
+      auto checkpointStore = std::make_shared<TestCheckpointStore>();
+      ProcessorPartitionClient partitionClient{"0", checkpointStore, details, [] {}};
+
+      auto event = std::make_shared<Models::ReceivedEventData>(
+          std::make_shared<Azure::Core::Amqp::Models::AmqpMessage>());
+      event->SequenceNumber = 42;
+      event->Offset = offset;
+      partitionClient.UpdateCheckpoint(event);
+
+      return checkpointStore->ListCheckpoints(
+          details.FullyQualifiedNamespace, details.EventHubName, details.ConsumerGroup);
+    }
+  };
+
+  TEST_F(ProcessorPartitionClientTest, UpdateCheckpointStoresTheEventOffset)
+  {
+    auto checkpoints = CheckpointEvent(std::string{"4294967296"});
+    ASSERT_EQ(checkpoints.size(), 1u);
+    ASSERT_TRUE(checkpoints[0].Offset.HasValue());
+    EXPECT_EQ(checkpoints[0].Offset.Value(), "4294967296");
+    ASSERT_TRUE(checkpoints[0].SequenceNumber.HasValue());
+    EXPECT_EQ(checkpoints[0].SequenceNumber.Value(), 42);
+  }
+
+  TEST_F(ProcessorPartitionClientTest, UpdateCheckpointLeavesAMissingOffsetUnset)
+  {
+    auto checkpoints = CheckpointEvent({});
+    ASSERT_EQ(checkpoints.size(), 1u);
+    EXPECT_FALSE(checkpoints[0].Offset.HasValue());
+    ASSERT_TRUE(checkpoints[0].SequenceNumber.HasValue());
+    EXPECT_EQ(checkpoints[0].SequenceNumber.Value(), 42);
+  }
+
   class ProcessorTest : public EventHubsTestBaseParameterized {
   protected:
     static void SetUpTestSuite() { EventHubsTestBase::SetUpTestSuite(); }
