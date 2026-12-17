@@ -62,19 +62,19 @@ DefaultAzureCredential::DefaultAzureCredential(
     Core::Credentials::TokenCredentialOptions const& options)
     : TokenCredential("DefaultAzureCredential")
 {
+  const auto credName = GetCredentialName();
+
   // Initializing m_credential below and not in the member initializer list to have a specific order
   // of log messages.
-
   IdentityLog::Write(
       IdentityLog::Level::Verbose,
-      "Creating " + GetCredentialName()
-          + " which combines multiple parameterless credentials into a single one.\n"
-          + GetCredentialName()
+      "Creating " + credName
+          + " which combines multiple parameterless credentials into a single one.\n" + credName
           + " is only recommended for the early stages of development, "
             "and not for usage in production environment."
             "\nOnce the developer focuses on the Credentials and Authentication aspects "
             "of their application, "
-          + GetCredentialName()
+          + credName
           + " needs to be replaced with the credential that "
             "is the better fit for the application.");
 
@@ -96,11 +96,11 @@ DefaultAzureCredential::DefaultAzureCredential(
     if (requireCredentialSpecifierEnvVarValue && trimmedEnvVarValue.empty())
     {
       throw AuthenticationException(
-          GetCredentialName() + ": '" + CredentialSpecifierEnvVarName
-          + "' environment variable is empty.");
+          credName + ": '" + CredentialSpecifierEnvVarName + "' environment variable is empty.");
     }
 
     bool specificCred = false;
+    const auto miCredName = "ManagedIdentityCredential";
     const std::array<CredentialInfo, 4> credentials = {
         CredentialInfo{
             true,
@@ -112,8 +112,9 @@ DefaultAzureCredential::DefaultAzureCredential(
             [](auto options) { return std::make_shared<WorkloadIdentityCredential>(options); }},
         CredentialInfo{
             true,
-            "ManagedIdentityCredential",
-            [&specificCred](auto options) -> std::shared_ptr<TokenCredential> {
+            miCredName,
+            [&specificCred, &credName, &miCredName](
+                auto options) -> std::shared_ptr<TokenCredential> {
               try
               {
                 return std::shared_ptr<ManagedIdentityCredential>(new ManagedIdentityCredential(
@@ -123,8 +124,9 @@ DefaultAzureCredential::DefaultAzureCredential(
               {
                 IdentityLog::Write(
                     IdentityLog::Level::Verbose,
-                    "DefaultAzureCredential: deferring ManagedIdentityCredential "
-                    "construction failure until it is attempted: "
+                    credName + ": deferring " + miCredName
+                        + " construction failure"
+                          " until GetToken() is attempted: "
                         + std::string(error.what()));
 
                 return std::make_shared<FailedManagedIdentityCredential>(std::current_exception());
@@ -200,10 +202,9 @@ DefaultAzureCredential::DefaultAzureCredential(
       const auto logMsg = GetCredentialName() + ": '" + CredentialSpecifierEnvVarName
           + "' environment variable is "
           + (envVarValue.empty() ? "not set" : ("set to '" + envVarValue + "'"))
-          + ((devCredCount > 0)
-                 ? (", therefore " + devCredNames + " will " + (isProd ? "NOT " : "")
-                    + "be included in the credential chain.")
-                 : ".");
+          + ((devCredCount > 0) ? (", therefore " + devCredNames + " will " + (isProd ? "NOT " : "")
+                                   + "be included in the credential chain.")
+                                : ".");
 
       if (isProd)
       {
