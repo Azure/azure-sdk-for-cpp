@@ -7,6 +7,7 @@
 #include "azure/storage/files/shares/share_directory_client.hpp"
 #include "azure/storage/files/shares/share_file_client.hpp"
 #include "private/package_version.hpp"
+#include "private/share_model_conversions.hpp"
 
 #include <azure/core/credentials/credentials.hpp>
 #include <azure/core/http/policies/policy.hpp>
@@ -161,34 +162,42 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const CreateShareOptions& options,
       const Azure::Core::Context& context) const
   {
-    auto protocolLayerOptions = _detail::ShareClient::CreateShareOptions();
-    protocolLayerOptions.Metadata
-        = std::map<std::string, std::string>(options.Metadata.begin(), options.Metadata.end());
-    protocolLayerOptions.Quota = options.ShareQuotaInGiB;
-    protocolLayerOptions.AccessTier = options.AccessTier;
-    protocolLayerOptions.EnabledProtocols = options.EnabledProtocols;
-    protocolLayerOptions.RootSquash = options.RootSquash;
-    protocolLayerOptions.EnableSnapshotVirtualDirectoryAccess
+    _detail::FileClientCreateShareOptions protocolLayerOptions;
+    protocolLayerOptions.Metadata = _detail::ToGeneratedMetadata(options.Metadata);
+    protocolLayerOptions.XMsShareQuota = options.ShareQuotaInGiB;
+    protocolLayerOptions.XMsAccessTier
+        = _detail::ToNullableEnum<_detail::Models::ShareAccessTier>(options.AccessTier);
+    if (options.EnabledProtocols.HasValue())
+    {
+      protocolLayerOptions.XMsEnabledProtocols = options.EnabledProtocols.Value().ToString();
+    }
+    protocolLayerOptions.XMsRootSquash
+        = _detail::ToNullableEnum<_detail::Models::ShareRootSquash>(options.RootSquash);
+    protocolLayerOptions.XMsEnableSnapshotVirtualDirectoryAccess
         = options.EnableSnapshotVirtualDirectoryAccess;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    protocolLayerOptions.PaidBurstingEnabled = options.EnablePaidBursting;
-    protocolLayerOptions.PaidBurstingMaxIops = options.PaidBurstingMaxIops;
-    protocolLayerOptions.PaidBurstingMaxBandwidthMibps = options.PaidBurstingMaxBandwidthMibps;
-    protocolLayerOptions.ShareProvisionedIops = options.ProvisionedMaxIops;
-    protocolLayerOptions.ShareProvisionedBandwidthMibps = options.ProvisionedMaxBandwidthMibps;
-    protocolLayerOptions.EnableChangeFeed = options.EnableChangeFeed;
-    protocolLayerOptions.ChangeFeedRetentionInDays = options.ChangeFeedRetentionInDays;
-    auto result
-        = _detail::ShareClient::Create(*m_pipeline, m_shareUrl, protocolLayerOptions, context);
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    protocolLayerOptions.XMsSharePaidBurstingEnabled = options.EnablePaidBursting;
+    protocolLayerOptions.XMsSharePaidBurstingMaxIops = options.PaidBurstingMaxIops;
+    protocolLayerOptions.XMsSharePaidBurstingMaxBandwidthMibps
+        = options.PaidBurstingMaxBandwidthMibps;
+    protocolLayerOptions.XMsShareProvisionedIops = options.ProvisionedMaxIops;
+    protocolLayerOptions.XMsShareProvisionedBandwidthMibps = options.ProvisionedMaxBandwidthMibps;
+    protocolLayerOptions.XMsFileEnableChangeFeed = options.EnableChangeFeed;
+    protocolLayerOptions.XMsFileChangeFeedRetentionInDays = options.ChangeFeedRetentionInDays;
+    auto result = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareUrl, m_pipeline).CreateShare(protocolLayerOptions, context);
+    });
     Models::CreateShareResult ret;
     ret.Created = true;
-    ret.ETag = std::move(result.Value.ETag);
-    ret.LastModified = std::move(result.Value.LastModified);
-    ret.ShareProvisionedIops = std::move(result.Value.ShareProvisionedIops);
-    ret.ShareProvisionedBandwidthMibps = std::move(result.Value.ShareProvisionedBandwidthMibps);
-    ret.ShareIncludedBurstIops = std::move(result.Value.ShareIncludedBurstIops);
-    ret.MaxBurstCreditsForIops = std::move(result.Value.MaxBurstCreditsForIops);
-    ret.Quota = std::move(result.Value.Quota);
+    ret.ETag = result.Value.Etag.ValueOr(Azure::ETag());
+    ret.LastModified = result.Value.LastModified.ValueOr(DateTime());
+    ret.ShareProvisionedIops = result.Value.ShareProvisionedIops;
+    ret.ShareProvisionedBandwidthMibps = result.Value.ShareProvisionedBandwidthMibps;
+    ret.ShareIncludedBurstIops = result.Value.ShareIncludedBurstIops;
+    ret.MaxBurstCreditsForIops = result.Value.MaxBurstCreditsForIops;
+    ret.Quota = result.Value.Quota;
     return Azure::Response<Models::CreateShareResult>(
         std::move(ret), std::move(result.RawResponse));
   }
@@ -217,18 +226,21 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const DeleteShareOptions& options,
       const Azure::Core::Context& context) const
   {
-    auto protocolLayerOptions = _detail::ShareClient::DeleteShareOptions();
+    _detail::FileClientDeleteShareOptions protocolLayerOptions;
     if (options.DeleteSnapshots.HasValue() && options.DeleteSnapshots.Value())
     {
-      protocolLayerOptions.DeleteSnapshots = Models::DeleteSnapshotsOption::Include;
+      protocolLayerOptions.XMsDeleteSnapshots = _detail::Models::DeleteSnapshotsOptionType::Include;
     }
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    auto result
-        = _detail::ShareClient::Delete(*m_pipeline, m_shareUrl, protocolLayerOptions, context);
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    auto result = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareUrl, m_pipeline).DeleteShare(protocolLayerOptions, context);
+    });
     Models::DeleteShareResult ret;
     ret.Deleted = true;
-    ret.ShareUsageBytes = std::move(result.Value.ShareUsageBytes);
-    ret.ShareSnapshotUsageBytes = std::move(result.Value.ShareSnapshotUsageBytes);
+    ret.ShareUsageBytes = result.Value.ShareUsageBytes;
+    ret.ShareSnapshotUsageBytes = result.Value.ShareSnapshotUsageBytes;
     return Azure::Response<Models::DeleteShareResult>(
         std::move(ret), std::move(result.RawResponse));
   }
@@ -257,12 +269,21 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const CreateShareSnapshotOptions& options,
       const Azure::Core::Context& context) const
   {
-    auto protocolLayerOptions = _detail::ShareClient::CreateShareSnapshotOptions();
-    protocolLayerOptions.Metadata
-        = std::map<std::string, std::string>(options.Metadata.begin(), options.Metadata.end());
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    return _detail::ShareClient::CreateSnapshot(
-        *m_pipeline, m_shareUrl, protocolLayerOptions, context);
+    _detail::FileClientCreateSnapshotShareOptions protocolLayerOptions;
+    protocolLayerOptions.Metadata = _detail::ToGeneratedMetadata(options.Metadata);
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareUrl, m_pipeline)
+          .CreateSnapshotShare(protocolLayerOptions, context);
+    });
+    Models::CreateShareSnapshotResult ret;
+    ret.Snapshot = std::move(response.Value.Snapshot);
+    ret.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+    ret.LastModified = response.Value.LastModified.ValueOr(DateTime());
+    return Azure::Response<Models::CreateShareSnapshotResult>(
+        std::move(ret), std::move(response.RawResponse));
   }
 
   Azure::Response<Models::ShareProperties> ShareClient::GetProperties(
@@ -270,41 +291,61 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const Azure::Core::Context& context) const
   {
     (void)options;
-    auto protocolLayerOptions = _detail::ShareClient::GetSharePropertiesOptions();
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    auto response = _detail::ShareClient::GetProperties(
-        *m_pipeline, m_shareUrl, protocolLayerOptions, context);
-    const auto& headers = response.RawResponse->GetHeaders();
-    auto changeFeedEnabled = headers.find("x-ms-file-enable-change-feed");
-    if (changeFeedEnabled != headers.end())
-    {
-      response.Value.IsChangeFeedEnabled
-          = Core::_internal::StringExtensions::LocaleInvariantCaseInsensitiveEqual(
-              changeFeedEnabled->second, "true");
-    }
-    return response;
+    _detail::FileClientGetPropertiesShareOptions protocolLayerOptions;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareUrl, m_pipeline)
+          .GetPropertiesShare(protocolLayerOptions, context);
+    });
+    auto ret = _detail::ToPublic(std::move(response.Value));
+    return Azure::Response<Models::ShareProperties>(
+        std::move(ret), std::move(response.RawResponse));
   }
 
   Azure::Response<Models::SetSharePropertiesResult> ShareClient::SetProperties(
       const SetSharePropertiesOptions& options,
       const Azure::Core::Context& context) const
   {
-    auto protocolLayerOptions = _detail::ShareClient::SetSharePropertiesOptions();
-    protocolLayerOptions.Quota = options.ShareQuotaInGiB;
-    protocolLayerOptions.AccessTier = options.AccessTier;
-    protocolLayerOptions.RootSquash = options.RootSquash;
-    protocolLayerOptions.EnableSnapshotVirtualDirectoryAccess
+    _detail::FileClientSetPropertiesShareOptions protocolLayerOptions;
+    protocolLayerOptions.XMsShareQuota = options.ShareQuotaInGiB;
+    protocolLayerOptions.XMsAccessTier
+        = _detail::ToNullableEnum<_detail::Models::ShareAccessTier>(options.AccessTier);
+    protocolLayerOptions.XMsRootSquash
+        = _detail::ToNullableEnum<_detail::Models::ShareRootSquash>(options.RootSquash);
+    protocolLayerOptions.XMsEnableSnapshotVirtualDirectoryAccess
         = options.EnableSnapshotVirtualDirectoryAccess;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    protocolLayerOptions.PaidBurstingEnabled = options.EnablePaidBursting;
-    protocolLayerOptions.PaidBurstingMaxIops = options.PaidBurstingMaxIops;
-    protocolLayerOptions.PaidBurstingMaxBandwidthMibps = options.PaidBurstingMaxBandwidthMibps;
-    protocolLayerOptions.ShareProvisionedIops = options.ProvisionedMaxIops;
-    protocolLayerOptions.ShareProvisionedBandwidthMibps = options.ProvisionedMaxBandwidthMibps;
-    protocolLayerOptions.EnableChangeFeed = options.EnableChangeFeed;
-    protocolLayerOptions.ChangeFeedRetentionInDays = options.ChangeFeedRetentionInDays;
-    return _detail::ShareClient::SetProperties(
-        *m_pipeline, m_shareUrl, protocolLayerOptions, context);
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    protocolLayerOptions.XMsSharePaidBurstingEnabled = options.EnablePaidBursting;
+    protocolLayerOptions.XMsSharePaidBurstingMaxIops = options.PaidBurstingMaxIops;
+    protocolLayerOptions.XMsSharePaidBurstingMaxBandwidthMibps
+        = options.PaidBurstingMaxBandwidthMibps;
+    protocolLayerOptions.XMsShareProvisionedIops = options.ProvisionedMaxIops;
+    protocolLayerOptions.XMsShareProvisionedBandwidthMibps = options.ProvisionedMaxBandwidthMibps;
+    protocolLayerOptions.XMsFileEnableChangeFeed = options.EnableChangeFeed;
+    protocolLayerOptions.XMsFileChangeFeedRetentionInDays = options.ChangeFeedRetentionInDays;
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareUrl, m_pipeline)
+          .SetPropertiesShare(protocolLayerOptions, context);
+    });
+    Models::SetSharePropertiesResult ret;
+    ret.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+    ret.LastModified = response.Value.LastModified.ValueOr(DateTime());
+    ret.Quota = response.Value.Quota;
+    ret.ProvisionedIops = response.Value.ProvisionedIops;
+    ret.ProvisionedBandwidthMibps = response.Value.ProvisionedBandwidthMibps;
+    ret.IncludedBurstIops = response.Value.IncludedBurstIops;
+    ret.MaxBurstCreditsForIops = response.Value.MaxBurstCreditsForIops;
+    ret.NextAllowedQuotaDowngradeTime = std::move(response.Value.NextAllowedQuotaDowngradeTime);
+    ret.NextAllowedProvisionedIopsDowngradeTime
+        = std::move(response.Value.NextAllowedProvisionedIopsDowngradeTime);
+    ret.NextAllowedProvisionedBandwidthDowngradeTime
+        = std::move(response.Value.NextAllowedProvisionedBandwidthDowngradeTime);
+    return Azure::Response<Models::SetSharePropertiesResult>(
+        std::move(ret), std::move(response.RawResponse));
   }
 
   Azure::Response<Models::SetShareMetadataResult> ShareClient::SetMetadata(
@@ -313,12 +354,20 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const Azure::Core::Context& context) const
   {
     (void)options;
-    auto protocolLayerOptions = _detail::ShareClient::SetShareMetadataOptions();
-    protocolLayerOptions.Metadata
-        = std::map<std::string, std::string>(metadata.begin(), metadata.end());
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    return _detail::ShareClient::SetMetadata(
-        *m_pipeline, m_shareUrl, protocolLayerOptions, context);
+    _detail::FileClientSetMetadataShareOptions protocolLayerOptions;
+    protocolLayerOptions.Metadata = _detail::ToGeneratedMetadata(metadata);
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareUrl, m_pipeline)
+          .SetMetadataShare(protocolLayerOptions, context);
+    });
+    Models::SetShareMetadataResult ret;
+    ret.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+    ret.LastModified = response.Value.LastModified.ValueOr(DateTime());
+    return Azure::Response<Models::SetShareMetadataResult>(
+        std::move(ret), std::move(response.RawResponse));
   }
 
   Azure::Response<Models::ShareAccessPolicy> ShareClient::GetAccessPolicy(
@@ -326,10 +375,16 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const Azure::Core::Context& context) const
   {
     (void)options;
-    auto protocolLayerOptions = _detail::ShareClient::GetShareAccessPolicyOptions();
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    return _detail::ShareClient::GetAccessPolicy(
-        *m_pipeline, m_shareUrl, protocolLayerOptions, context);
+    _detail::FileClientGetAccessPolicyShareOptions protocolLayerOptions;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareUrl, m_pipeline)
+          .GetAccessPolicyShare(protocolLayerOptions, context);
+    });
+    return Azure::Response<Models::ShareAccessPolicy>(
+        _detail::ToPublic(std::move(response.Value)), std::move(response.RawResponse));
   }
 
   Azure::Response<Models::SetShareAccessPolicyResult> ShareClient::SetAccessPolicy(
@@ -338,11 +393,22 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const Azure::Core::Context& context) const
   {
     (void)options;
-    auto protocolLayerOptions = _detail::ShareClient::SetShareAccessPolicyOptions();
-    protocolLayerOptions.ShareAcl = accessPolicy;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    return _detail::ShareClient::SetAccessPolicy(
-        *m_pipeline, m_shareUrl, protocolLayerOptions, context);
+    _detail::FileClientSetAccessPolicyShareOptions protocolLayerOptions;
+    _detail::Models::SignedIdentifiers signedIdentifiers;
+    signedIdentifiers.Items = _detail::ToGeneratedSignedIdentifiers(accessPolicy);
+    protocolLayerOptions.ShareAcl = std::move(signedIdentifiers);
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareUrl, m_pipeline)
+          .SetAccessPolicyShare(protocolLayerOptions, context);
+    });
+    Models::SetShareAccessPolicyResult ret;
+    ret.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+    ret.LastModified = response.Value.LastModified.ValueOr(DateTime());
+    return Azure::Response<Models::SetShareAccessPolicyResult>(
+        std::move(ret), std::move(response.RawResponse));
   }
 
   Azure::Response<Models::ShareStatistics> ShareClient::GetStatistics(
@@ -350,10 +416,16 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const Azure::Core::Context& context) const
   {
     (void)options;
-    auto protocolLayerOptions = _detail::ShareClient::GetShareStatisticsOptions();
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    return _detail::ShareClient::GetStatistics(
-        *m_pipeline, m_shareUrl, protocolLayerOptions, context);
+    _detail::FileClientGetStatisticsShareOptions protocolLayerOptions;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareUrl, m_pipeline)
+          .GetStatisticsShare(protocolLayerOptions, context);
+    });
+    return Azure::Response<Models::ShareStatistics>(
+        _detail::ToPublic(std::move(response.Value)), std::move(response.RawResponse));
   }
 
   Azure::Response<Models::CreateSharePermissionResult> ShareClient::CreatePermission(
@@ -361,13 +433,22 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const CreateSharePermissionOptions& options,
       const Azure::Core::Context& context) const
   {
-    (void)options;
-    auto protocolLayerOptions = _detail::ShareClient::CreateSharePermissionOptions();
-    protocolLayerOptions.SharePermission.Permission = permission;
-    protocolLayerOptions.SharePermission.Format = options.FilePermissionFormat;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    return _detail::ShareClient::CreatePermission(
-        *m_pipeline, m_shareUrl, protocolLayerOptions, context);
+    _detail::FileClientCreatePermissionShareOptions protocolLayerOptions;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    _detail::Models::SharePermission sharePermission;
+    sharePermission.Permission = permission;
+    sharePermission.Format = _detail::ToNullableEnum<_detail::Models::FilePermissionFormat>(
+        options.FilePermissionFormat);
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareUrl, m_pipeline)
+          .CreatePermissionShare(sharePermission, protocolLayerOptions, context);
+    });
+    Models::CreateSharePermissionResult ret;
+    ret.FilePermissionKey = std::move(response.Value.FilePermissionKey);
+    return Azure::Response<Models::CreateSharePermissionResult>(
+        std::move(ret), std::move(response.RawResponse));
   }
 
   Azure::Response<std::string> ShareClient::GetPermission(
@@ -375,14 +456,20 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const GetSharePermissionOptions& options,
       const Azure::Core::Context& context) const
   {
-    auto protocolLayerOptions = _detail::ShareClient::GetSharePermissionOptions();
-    protocolLayerOptions.FilePermissionKey = permissionKey;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    protocolLayerOptions.FilePermissionFormat = options.FilePermissionFormat;
-    auto result = _detail::ShareClient::GetPermission(
-        *m_pipeline, m_shareUrl, protocolLayerOptions, context);
+    _detail::FileClientGetPermissionShareOptions protocolLayerOptions;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    protocolLayerOptions.XMsFilePermissionFormat
+        = _detail::ToNullableEnum<_detail::Models::FilePermissionFormat>(
+            options.FilePermissionFormat);
+    auto result = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareUrl, m_pipeline)
+          .GetPermissionShare(permissionKey, protocolLayerOptions, context);
+    });
 
-    return Azure::Response<std::string>(result.Value.Permission, std::move(result.RawResponse));
+    return Azure::Response<std::string>(
+        std::move(result.Value.Permission), std::move(result.RawResponse));
   }
 
 }}}} // namespace Azure::Storage::Files::Shares

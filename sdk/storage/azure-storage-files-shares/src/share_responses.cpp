@@ -54,6 +54,19 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
           std::inserter(ret.m_value, ret.m_value.begin()));
       return ret;
     }
+    const LeaseStatus LeaseStatus::Locked("locked");
+    const LeaseStatus LeaseStatus::Unlocked("unlocked");
+    const LeaseState LeaseState::Available("available");
+    const LeaseState LeaseState::Leased("leased");
+    const LeaseState LeaseState::Expired("expired");
+    const LeaseState LeaseState::Breaking("breaking");
+    const LeaseState LeaseState::Broken("broken");
+    const LeaseDurationType LeaseDurationType::Infinite("infinite");
+    const LeaseDurationType LeaseDurationType::Fixed("fixed");
+    const CopyStatus CopyStatus::Pending("pending");
+    const CopyStatus CopyStatus::Success("success");
+    const CopyStatus CopyStatus::Aborted("aborted");
+    const CopyStatus CopyStatus::Failed("failed");
     const ShareFileHandleAccessRights ShareFileHandleAccessRights::Read("Read");
     const ShareFileHandleAccessRights ShareFileHandleAccessRights::Write("Write");
     const ShareFileHandleAccessRights ShareFileHandleAccessRights::Delete("Delete");

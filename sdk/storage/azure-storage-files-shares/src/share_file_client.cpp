@@ -6,6 +6,7 @@
 #include "azure/storage/files/shares/share_constants.hpp"
 #include "azure/storage/files/shares/share_responses.hpp"
 #include "private/package_version.hpp"
+#include "private/share_model_conversions.hpp"
 
 #include <azure/core/credentials/credentials.hpp>
 #include <azure/core/http/policies/policy.hpp>
@@ -163,76 +164,84 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const Azure::Core::Context& context) const
   {
     _detail::AssertPathAddressed(m_fileId, "Create");
-    auto protocolLayerOptions = _detail::FileClient::CreateFileOptions();
-    protocolLayerOptions.Metadata
-        = std::map<std::string, std::string>(options.Metadata.begin(), options.Metadata.end());
-    protocolLayerOptions.FileAttributes = options.SmbProperties.Attributes.ToString();
+    _detail::FileClientCreateFileOptions protocolLayerOptions;
+    protocolLayerOptions.Metadata = _detail::ToGeneratedMetadata(options.Metadata);
+    protocolLayerOptions.XMsFileAttributes
+        = _detail::ToNullableFileAttributes(options.SmbProperties.Attributes);
 
     if (options.SmbProperties.CreatedOn.HasValue())
     {
-      protocolLayerOptions.FileCreationTime = options.SmbProperties.CreatedOn.Value().ToString(
+      protocolLayerOptions.XMsFileCreationTime = options.SmbProperties.CreatedOn.Value().ToString(
           Azure::DateTime::DateFormat::Rfc3339, DateTime::TimeFractionFormat::AllDigits);
     }
     if (options.SmbProperties.LastWrittenOn.HasValue())
     {
-      protocolLayerOptions.FileLastWriteTime = options.SmbProperties.LastWrittenOn.Value().ToString(
-          Azure::DateTime::DateFormat::Rfc3339, DateTime::TimeFractionFormat::AllDigits);
+      protocolLayerOptions.XMsFileLastWriteTime
+          = options.SmbProperties.LastWrittenOn.Value().ToString(
+              Azure::DateTime::DateFormat::Rfc3339, DateTime::TimeFractionFormat::AllDigits);
     }
     if (options.SmbProperties.ChangedOn.HasValue())
     {
-      protocolLayerOptions.FileChangeTime = options.SmbProperties.ChangedOn.Value().ToString(
+      protocolLayerOptions.XMsFileChangeTime = options.SmbProperties.ChangedOn.Value().ToString(
           Azure::DateTime::DateFormat::Rfc3339, DateTime::TimeFractionFormat::AllDigits);
     }
     if (options.Permission.HasValue())
     {
-      protocolLayerOptions.FilePermission = options.Permission;
+      protocolLayerOptions.XMsFilePermission = _detail::ToNonEmptyNullable(options.Permission);
     }
     else if (options.SmbProperties.PermissionKey.HasValue())
     {
-      protocolLayerOptions.FilePermissionKey = options.SmbProperties.PermissionKey;
+      protocolLayerOptions.XMsFilePermissionKey
+          = _detail::ToNonEmptyNullable(options.SmbProperties.PermissionKey);
     }
-    protocolLayerOptions.FileContentLength = fileSize;
     if (!options.HttpHeaders.ContentType.empty())
     {
-      protocolLayerOptions.FileContentType = options.HttpHeaders.ContentType;
+      protocolLayerOptions.XMsContentType = options.HttpHeaders.ContentType;
     }
     if (!options.HttpHeaders.ContentEncoding.empty())
     {
-      protocolLayerOptions.FileContentEncoding = options.HttpHeaders.ContentEncoding;
+      protocolLayerOptions.XMsContentEncoding = options.HttpHeaders.ContentEncoding;
     }
     if (!options.HttpHeaders.ContentLanguage.empty())
     {
-      protocolLayerOptions.FileContentLanguage = options.HttpHeaders.ContentLanguage;
+      protocolLayerOptions.XMsContentLanguage = options.HttpHeaders.ContentLanguage;
     }
     if (!options.HttpHeaders.CacheControl.empty())
     {
-      protocolLayerOptions.FileCacheControl = options.HttpHeaders.CacheControl;
+      protocolLayerOptions.XMsCacheControl = options.HttpHeaders.CacheControl;
     }
     if (!options.HttpHeaders.ContentDisposition.empty())
     {
-      protocolLayerOptions.FileContentDisposition = options.HttpHeaders.ContentDisposition;
+      protocolLayerOptions.XMsContentDisposition = options.HttpHeaders.ContentDisposition;
     }
     if (!options.HttpHeaders.ContentHash.Value.empty())
     {
       AZURE_ASSERT_MSG(
           options.HttpHeaders.ContentHash.Algorithm == HashAlgorithm::Md5,
           "This operation only supports MD5 content hash.");
-      protocolLayerOptions.FileContentMD5 = options.HttpHeaders.ContentHash.Value;
+      protocolLayerOptions.XMsContentMd5 = options.HttpHeaders.ContentHash.Value;
     }
-    protocolLayerOptions.LeaseId = options.AccessConditions.LeaseId;
-    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    protocolLayerOptions.FilePermissionFormat = options.FilePermissionFormat;
+    protocolLayerOptions.XMsLeaseId = options.AccessConditions.LeaseId;
+    protocolLayerOptions.XMsAllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    protocolLayerOptions.XMsFilePermissionFormat
+        = _detail::ToNullableEnum<_detail::Models::FilePermissionFormat>(
+            options.FilePermissionFormat);
     if (options.PosixProperties.FileMode.HasValue())
     {
-      protocolLayerOptions.FileMode = options.PosixProperties.FileMode.Value().ToOctalFileMode();
+      protocolLayerOptions.XMsMode = options.PosixProperties.FileMode.Value().ToOctalFileMode();
     }
-    protocolLayerOptions.Owner = options.PosixProperties.Owner;
-    protocolLayerOptions.Group = options.PosixProperties.Group;
-    protocolLayerOptions.NfsFileType = options.PosixProperties.NfsFileType;
-    protocolLayerOptions.FilePropertySemantics = options.PropertySemantics;
+    protocolLayerOptions.XMsOwner = options.PosixProperties.Owner;
+    protocolLayerOptions.XMsGroup = options.PosixProperties.Group;
+    protocolLayerOptions.XMsFileFileType = _detail::ToNullableEnum<_detail::Models::NfsFileType>(
+        options.PosixProperties.NfsFileType);
+    protocolLayerOptions.XMsFilePropertySemantics
+        = _detail::ToNullableEnum<_detail::Models::FilePropertySemantics>(
+            options.PropertySemantics);
 
-    Nullable<Response<Models::_detail::CreateFileResult>> resultNullable;
+    Nullable<Response<_detail::Models::CreateFileResult>> resultNullable;
     if (options.Content)
     {
       Azure::Nullable<TransferValidationOptions> validationOptions
@@ -241,14 +250,16 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       if (validationOptions.HasValue()
           && validationOptions.Value().Algorithm != StorageChecksumAlgorithm::None)
       {
-        protocolLayerOptions.StructuredBodyType = _internal::CrcStructuredMessage;
-        protocolLayerOptions.StructuredContentLength = options.Content->Length();
+        protocolLayerOptions.XMsStructuredBody = _internal::CrcStructuredMessage;
+        protocolLayerOptions.XMsStructuredContentLength = options.Content->Length();
         _internal::StructuredMessageEncodingStreamOptions encodingStreamOptions;
         encodingStreamOptions.Flags = _internal::StructuredMessageFlags::Crc64;
         auto structuredContent
             = _internal::StructuredMessageEncodingStream(options.Content, encodingStreamOptions);
-        auto result = _detail::FileClient::Create(
-            *m_pipeline, m_shareFileUrl, structuredContent, protocolLayerOptions, context);
+        auto result = _internal::InvokeStorageProtocol([&] {
+          return _detail::FileClient(m_shareFileUrl, m_pipeline)
+              .CreateFile(fileSize, structuredContent, protocolLayerOptions, context);
+        });
         if (!result.Value.StructuredBodyType.HasValue())
         {
           throw StorageException(
@@ -261,19 +272,18 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
     {
       if (options.Content)
       {
-        auto result = _detail::FileClient::Create(
-            *m_pipeline, m_shareFileUrl, *options.Content, protocolLayerOptions, context);
+        auto result = _internal::InvokeStorageProtocol([&] {
+          return _detail::FileClient(m_shareFileUrl, m_pipeline)
+              .CreateFile(fileSize, *options.Content, protocolLayerOptions, context);
+        });
         resultNullable = std::move(result);
       }
       else
       {
-        auto emptyBody = Core::IO::_internal::NullBodyStream();
-        auto result = _detail::FileClient::Create(
-            *m_pipeline,
-            m_shareFileUrl,
-            options.Content ? (*options.Content) : emptyBody,
-            protocolLayerOptions,
-            context);
+        auto result = _internal::InvokeStorageProtocol([&] {
+          return _detail::FileClient(m_shareFileUrl, m_pipeline)
+              .CreateFile(fileSize, protocolLayerOptions, context);
+        });
         resultNullable = std::move(result);
       }
     }
@@ -281,10 +291,17 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
 
     Models::CreateFileResult ret;
     ret.Created = true;
-    ret.ETag = std::move(result.Value.ETag);
-    ret.SmbProperties = std::move(result.Value.SmbProperties);
-    ret.IsServerEncrypted = result.Value.IsServerEncrypted;
-    ret.LastModified = std::move(result.Value.LastModified);
+    ret.ETag = result.Value.Etag.ValueOr(Azure::ETag());
+    ret.SmbProperties = _detail::ToPublicSmbProperties(
+        std::move(result.Value.FilePermissionKey),
+        std::move(result.Value.FileAttributes),
+        std::move(result.Value.FileCreationTime),
+        std::move(result.Value.FileLastWriteTime),
+        std::move(result.Value.FileChangeTime),
+        std::move(result.Value.FileId),
+        std::move(result.Value.FileParentId));
+    ret.IsServerEncrypted = result.Value.RequestServerEncrypted.ValueOr(false);
+    ret.LastModified = result.Value.LastModified.ValueOr(DateTime());
     if (result.Value.FileMode.HasValue())
     {
       ret.PosixProperties.FileMode
@@ -292,7 +309,8 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
     }
     ret.PosixProperties.Owner = std::move(result.Value.Owner);
     ret.PosixProperties.Group = std::move(result.Value.Group);
-    ret.PosixProperties.NfsFileType = std::move(result.Value.NfsFileType);
+    ret.PosixProperties.NfsFileType
+        = _detail::ToNullableEnum<Models::NfsFileType>(result.Value.NfsFileType);
 
     return Azure::Response<Models::CreateFileResult>(std::move(ret), std::move(result.RawResponse));
   }
@@ -302,12 +320,16 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const Azure::Core::Context& context) const
   {
     _detail::AssertPathAddressed(m_fileId, "Delete");
-    auto protocolLayerOptions = _detail::FileClient::DeleteFileOptions();
-    protocolLayerOptions.LeaseId = options.AccessConditions.LeaseId;
-    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    auto result
-        = _detail::FileClient::Delete(*m_pipeline, m_shareFileUrl, protocolLayerOptions, context);
+    _detail::FileClientDeleteFileOptions protocolLayerOptions;
+    protocolLayerOptions.XMsLeaseId = options.AccessConditions.LeaseId;
+    protocolLayerOptions.XMsAllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    auto result = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareFileUrl, m_pipeline)
+          .DeleteFile(protocolLayerOptions, context);
+    });
     Models::DeleteFileResult ret;
     ret.Deleted = true;
     ret.LinkCount = result.Value.LinkCount;
@@ -342,7 +364,7 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
   {
     _detail::AssertPathAddressed(m_fileId, "Download");
     bool isStructuredMessage = false;
-    auto protocolLayerOptions = _detail::FileClient::DownloadFileOptions();
+    _detail::FileClientDownloadFileOptions protocolLayerOptions;
     if (options.Range.HasValue())
     {
       if (options.Range.Value().Length.HasValue())
@@ -365,7 +387,7 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
           "This operation only supports MD5 content hash.");
       if (options.RangeHashAlgorithm.Value() == HashAlgorithm::Md5)
       {
-        protocolLayerOptions.RangeGetContentMD5 = true;
+        protocolLayerOptions.XMsRangeGetContentMd5 = true;
       }
     }
     else
@@ -377,15 +399,19 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
           && validationOptions.Value().Algorithm != StorageChecksumAlgorithm::None)
       {
         isStructuredMessage = true;
-        protocolLayerOptions.StructuredBodyType = _internal::CrcStructuredMessage;
+        protocolLayerOptions.XMsStructuredBody = _internal::CrcStructuredMessage;
       }
     }
-    protocolLayerOptions.LeaseId = options.AccessConditions.LeaseId;
-    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
+    protocolLayerOptions.XMsLeaseId = options.AccessConditions.LeaseId;
+    protocolLayerOptions.XMsAllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
 
-    auto downloadResponse
-        = _detail::FileClient::Download(*m_pipeline, m_shareFileUrl, protocolLayerOptions, context);
+    auto downloadResponse = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareFileUrl, m_pipeline)
+          .DownloadFile(protocolLayerOptions, context);
+    });
 
     int64_t structuredContentLength = 0;
     if (isStructuredMessage)
@@ -402,9 +428,11 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       }
     }
 
+    Models::DownloadFileResult result;
+    result.Details.ETag = downloadResponse.Value.Etag.ValueOr(Azure::ETag());
     {
       // In case network failure during reading the body
-      auto eTag = downloadResponse.Value.Details.ETag;
+      auto eTag = result.Details.ETag;
       const std::string client_request_id
           = downloadResponse.RawResponse->GetHeaders().find(_internal::HttpHeaderClientRequestId)
               == downloadResponse.RawResponse->GetHeaders().end()
@@ -445,25 +473,24 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       reliableStreamOptions.MaxRetryRequests = _internal::ReliableStreamRetryCount;
       auto reliableStream = std::make_unique<_internal::ReliableStream>(
           std::move(bodyStream), reliableStreamOptions, retryFunction);
-      downloadResponse.Value.BodyStream = std::move(reliableStream);
+      result.BodyStream = std::move(reliableStream);
     }
-    if (downloadResponse.RawResponse->GetStatusCode() == Azure::Core::Http::HttpStatusCode::Ok)
+    const auto statusCode = downloadResponse.RawResponse->GetStatusCode();
+    if (statusCode == Azure::Core::Http::HttpStatusCode::Ok)
     {
       if (isStructuredMessage)
       {
-        downloadResponse.Value.FileSize = structuredContentLength;
+        result.FileSize = structuredContentLength;
       }
       else
       {
-        downloadResponse.Value.FileSize = std::stoll(
+        result.FileSize = std::stoll(
             downloadResponse.RawResponse->GetHeaders().at(_internal::HttpHeaderContentLength));
       }
-      downloadResponse.Value.ContentRange.Offset = 0;
-      downloadResponse.Value.ContentRange.Length = downloadResponse.Value.FileSize;
+      result.ContentRange.Offset = 0;
+      result.ContentRange.Length = result.FileSize;
     }
-    else if (
-        downloadResponse.RawResponse->GetStatusCode()
-        == Azure::Core::Http::HttpStatusCode::PartialContent)
+    else if (statusCode == Azure::Core::Http::HttpStatusCode::PartialContent)
     {
       const std::string& contentRange
           = downloadResponse.RawResponse->GetHeaders().at(_internal::HttpHeaderContentRange);
@@ -474,39 +501,78 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
           std::string(contentRange.begin() + bytes_pos + 6, contentRange.begin() + dash_pos));
       const int64_t rangeEndOffset = std::stoll(
           std::string(contentRange.begin() + dash_pos + 1, contentRange.begin() + slash_pos));
-      downloadResponse.Value.ContentRange
+      result.ContentRange
           = Azure::Core::Http::HttpRange{rangeStartOffset, rangeEndOffset - rangeStartOffset + 1};
-      downloadResponse.Value.FileSize = std::stoll(contentRange.substr(slash_pos + 1));
+      result.FileSize = std::stoll(contentRange.substr(slash_pos + 1));
     }
-    Models::DownloadFileResult result;
-    result.BodyStream = std::move(downloadResponse.Value.BodyStream);
-    result.ContentRange = std::move(downloadResponse.Value.ContentRange);
-    result.FileSize = downloadResponse.Value.FileSize;
-    result.HttpHeaders = std::move(downloadResponse.Value.HttpHeaders);
-    result.TransactionalContentHash = std::move(downloadResponse.Value.TransactionalContentHash);
-    result.Details.CopyCompletedOn = std::move(downloadResponse.Value.Details.CopyCompletedOn);
-    result.Details.CopyId = std::move(downloadResponse.Value.Details.CopyId);
-    result.Details.CopyProgress = std::move(downloadResponse.Value.Details.CopyProgress);
-    result.Details.CopySource = std::move(downloadResponse.Value.Details.CopySource);
-    result.Details.CopyStatus = std::move(downloadResponse.Value.Details.CopyStatus);
-    result.Details.CopyStatusDescription
-        = std::move(downloadResponse.Value.Details.CopyStatusDescription);
-    result.Details.ETag = std::move(downloadResponse.Value.Details.ETag);
-    result.Details.IsServerEncrypted = downloadResponse.Value.Details.IsServerEncrypted;
-    result.Details.LastModified = std::move(downloadResponse.Value.Details.LastModified);
-    result.Details.LeaseDuration = std::move(downloadResponse.Value.Details.LeaseDuration);
-    result.Details.LeaseState = std::move(downloadResponse.Value.Details.LeaseState);
-    result.Details.LeaseStatus = std::move(downloadResponse.Value.Details.LeaseStatus);
-    result.Details.Metadata = std::move(downloadResponse.Value.Details.Metadata);
-    result.Details.SmbProperties = std::move(downloadResponse.Value.Details.SmbProperties);
-    if (downloadResponse.Value.Details.FileMode.HasValue())
+
     {
-      result.Details.PosixProperties.FileMode = Models::NfsFileMode::ParseOctalFileMode(
-          downloadResponse.Value.Details.FileMode.Value());
+      const auto& headers = downloadResponse.RawResponse->GetHeaders();
+      if (headers.find("content-type") != headers.end())
+      {
+        result.HttpHeaders.ContentType = headers.at("content-type");
+      }
     }
-    result.Details.PosixProperties.Owner = std::move(downloadResponse.Value.Details.Owner);
-    result.Details.PosixProperties.Group = std::move(downloadResponse.Value.Details.Group);
-    result.Details.PosixProperties.LinkCount = std::move(downloadResponse.Value.Details.LinkCount);
+    result.HttpHeaders.ContentEncoding
+        = downloadResponse.Value.ContentEncoding.ValueOr(std::string());
+    result.HttpHeaders.CacheControl = downloadResponse.Value.CacheControl.ValueOr(std::string());
+    result.HttpHeaders.ContentDisposition
+        = downloadResponse.Value.ContentDisposition.ValueOr(std::string());
+    result.HttpHeaders.ContentLanguage
+        = downloadResponse.Value.ContentLanguage.ValueOr(std::string());
+    if (downloadResponse.Value.ContentMd5.HasValue()
+        && !downloadResponse.Value.ContentMd5.Value().empty())
+    {
+      auto decodedMd5
+          = _detail::DecodeContentHash(downloadResponse.Value.ContentMd5, HashAlgorithm::Md5);
+      if (statusCode == Azure::Core::Http::HttpStatusCode::Ok)
+      {
+        result.HttpHeaders.ContentHash = decodedMd5;
+      }
+      result.TransactionalContentHash = std::move(decodedMd5);
+    }
+    if (downloadResponse.Value.FileContentMd5.HasValue()
+        && !downloadResponse.Value.FileContentMd5.Value().empty())
+    {
+      result.HttpHeaders.ContentHash
+          = _detail::DecodeContentHash(downloadResponse.Value.FileContentMd5, HashAlgorithm::Md5);
+    }
+
+    result.Details.CopyCompletedOn = std::move(downloadResponse.Value.CopyCompletionTime);
+    result.Details.CopyId = std::move(downloadResponse.Value.CopyId);
+    result.Details.CopyProgress = std::move(downloadResponse.Value.CopyProgress);
+    result.Details.CopySource = std::move(downloadResponse.Value.CopySource);
+    result.Details.CopyStatus
+        = _detail::ToNullableEnum<Models::CopyStatus>(downloadResponse.Value.CopyStatus);
+    result.Details.CopyStatusDescription = std::move(downloadResponse.Value.CopyStatusDescription);
+    result.Details.IsServerEncrypted = downloadResponse.Value.ServerEncrypted.ValueOr(false);
+    result.Details.LastModified = downloadResponse.Value.LastModified.ValueOr(DateTime());
+    result.Details.LeaseDuration = _detail::ToNullableEnumFromString<Models::LeaseDurationType>(
+        downloadResponse.Value.LeaseDuration);
+    result.Details.LeaseState
+        = _detail::ToNullableEnumFromString<Models::LeaseState>(downloadResponse.Value.LeaseState);
+    result.Details.LeaseStatus = _detail::ToNullableEnumFromString<Models::LeaseStatus>(
+        downloadResponse.Value.LeaseStatus);
+    if (downloadResponse.Value.Metadata.HasValue())
+    {
+      result.Details.Metadata = std::move(downloadResponse.Value.Metadata.Value());
+    }
+    result.Details.SmbProperties = _detail::ToPublicSmbProperties(
+        std::move(downloadResponse.Value.FilePermissionKey),
+        std::move(downloadResponse.Value.FileAttributes),
+        std::move(downloadResponse.Value.FileCreationTime),
+        std::move(downloadResponse.Value.FileLastWriteTime),
+        std::move(downloadResponse.Value.FileChangeTime),
+        std::move(downloadResponse.Value.FileId),
+        std::move(downloadResponse.Value.FileParentId));
+    if (downloadResponse.Value.FileMode.HasValue())
+    {
+      result.Details.PosixProperties.FileMode
+          = Models::NfsFileMode::ParseOctalFileMode(downloadResponse.Value.FileMode.Value());
+    }
+    result.Details.PosixProperties.Owner = std::move(downloadResponse.Value.Owner);
+    result.Details.PosixProperties.Group = std::move(downloadResponse.Value.Group);
+    result.Details.PosixProperties.LinkCount = downloadResponse.Value.LinkCount;
     return Azure::Response<Models::DownloadFileResult>(
         std::move(result), std::move(downloadResponse.RawResponse));
   }
@@ -517,42 +583,40 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const Azure::Core::Context& context) const
   {
     _detail::AssertPathAddressed(m_fileId, "StartCopy");
-    auto protocolLayerOptions = _detail::FileClient::StartFileCopyOptions();
-    protocolLayerOptions.Metadata
-        = std::map<std::string, std::string>(options.Metadata.begin(), options.Metadata.end());
-    protocolLayerOptions.CopySource = std::move(copySource);
+    _detail::FileClientStartCopyFileOptions protocolLayerOptions;
+    protocolLayerOptions.Metadata = _detail::ToGeneratedMetadata(options.Metadata);
 
     if (options.SmbPropertiesToCopy.HasValue())
     {
       if ((options.SmbPropertiesToCopy.Value() & CopyableFileSmbPropertyFlags::FileAttributes)
           == CopyableFileSmbPropertyFlags::FileAttributes)
       {
-        protocolLayerOptions.FileAttributes = FileCopySourceTime;
+        protocolLayerOptions.XMsFileAttributes = FileCopySourceTime;
       }
       else if (!options.SmbProperties.Attributes.GetValues().empty())
       {
-        protocolLayerOptions.FileAttributes = options.SmbProperties.Attributes.ToString();
+        protocolLayerOptions.XMsFileAttributes = options.SmbProperties.Attributes.ToString();
       }
 
       if ((options.SmbPropertiesToCopy.Value() & CopyableFileSmbPropertyFlags::CreatedOn)
           == CopyableFileSmbPropertyFlags::CreatedOn)
       {
-        protocolLayerOptions.FileCreationTime = std::string(FileCopySourceTime);
+        protocolLayerOptions.XMsFileCreationTime = std::string(FileCopySourceTime);
       }
       else if (options.SmbProperties.CreatedOn.HasValue())
       {
-        protocolLayerOptions.FileCreationTime = options.SmbProperties.CreatedOn.Value().ToString(
+        protocolLayerOptions.XMsFileCreationTime = options.SmbProperties.CreatedOn.Value().ToString(
             Azure::DateTime::DateFormat::Rfc3339, DateTime::TimeFractionFormat::AllDigits);
       }
 
       if ((options.SmbPropertiesToCopy.Value() & CopyableFileSmbPropertyFlags::LastWrittenOn)
           == CopyableFileSmbPropertyFlags::LastWrittenOn)
       {
-        protocolLayerOptions.FileLastWriteTime = std::string(FileCopySourceTime);
+        protocolLayerOptions.XMsFileLastWriteTime = std::string(FileCopySourceTime);
       }
       else if (options.SmbProperties.LastWrittenOn.HasValue())
       {
-        protocolLayerOptions.FileLastWriteTime
+        protocolLayerOptions.XMsFileLastWriteTime
             = options.SmbProperties.LastWrittenOn.Value().ToString(
                 Azure::DateTime::DateFormat::Rfc3339, DateTime::TimeFractionFormat::AllDigits);
       }
@@ -560,32 +624,36 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       if ((options.SmbPropertiesToCopy.Value() & CopyableFileSmbPropertyFlags::ChangedOn)
           == CopyableFileSmbPropertyFlags::ChangedOn)
       {
-        protocolLayerOptions.FileChangeTime = std::string(FileCopySourceTime);
+        protocolLayerOptions.XMsFileChangeTime = std::string(FileCopySourceTime);
       }
       else if (options.SmbProperties.ChangedOn.HasValue())
       {
-        protocolLayerOptions.FileChangeTime = options.SmbProperties.ChangedOn.Value().ToString(
+        protocolLayerOptions.XMsFileChangeTime = options.SmbProperties.ChangedOn.Value().ToString(
             Azure::DateTime::DateFormat::Rfc3339, DateTime::TimeFractionFormat::AllDigits);
       }
 
       if ((options.SmbPropertiesToCopy.Value() & CopyableFileSmbPropertyFlags::Permission)
           == CopyableFileSmbPropertyFlags::Permission)
       {
-        protocolLayerOptions.FilePermissionCopyMode = Models::PermissionCopyMode::Source;
+        protocolLayerOptions.XMsFilePermissionCopyMode
+            = _detail::Models::PermissionCopyModeType::Source;
       }
       else if (options.PermissionCopyMode.HasValue())
       {
-        protocolLayerOptions.FilePermissionCopyMode = options.PermissionCopyMode.Value();
+        protocolLayerOptions.XMsFilePermissionCopyMode = _detail::Models::PermissionCopyModeType(
+            options.PermissionCopyMode.Value().ToString());
         if (options.PermissionCopyMode.Value() == Models::PermissionCopyMode::Override)
         {
           if (options.Permission.HasValue())
           {
-            protocolLayerOptions.FilePermission = options.Permission;
-            protocolLayerOptions.FilePermissionFormat = options.FilePermissionFormat;
+            protocolLayerOptions.XMsFilePermission = options.Permission;
+            protocolLayerOptions.XMsFilePermissionFormat
+                = _detail::ToNullableEnum<_detail::Models::FilePermissionFormat>(
+                    options.FilePermissionFormat);
           }
           else if (options.SmbProperties.PermissionKey.HasValue())
           {
-            protocolLayerOptions.FilePermissionKey = options.SmbProperties.PermissionKey;
+            protocolLayerOptions.XMsFilePermissionKey = options.SmbProperties.PermissionKey;
           }
           else
           {
@@ -598,49 +666,52 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
     {
       if (options.SmbProperties.Attributes.GetValues().empty())
       {
-        protocolLayerOptions.FileAttributes = FileCopySourceTime;
+        protocolLayerOptions.XMsFileAttributes = FileCopySourceTime;
       }
       else
       {
-        protocolLayerOptions.FileAttributes = options.SmbProperties.Attributes.ToString();
+        protocolLayerOptions.XMsFileAttributes = options.SmbProperties.Attributes.ToString();
       }
       if (options.SmbProperties.CreatedOn.HasValue())
       {
-        protocolLayerOptions.FileCreationTime = options.SmbProperties.CreatedOn.Value().ToString(
+        protocolLayerOptions.XMsFileCreationTime = options.SmbProperties.CreatedOn.Value().ToString(
             Azure::DateTime::DateFormat::Rfc3339, DateTime::TimeFractionFormat::AllDigits);
       }
       else
       {
-        protocolLayerOptions.FileCreationTime = std::string(FileCopySourceTime);
+        protocolLayerOptions.XMsFileCreationTime = std::string(FileCopySourceTime);
       }
       if (options.SmbProperties.LastWrittenOn.HasValue())
       {
-        protocolLayerOptions.FileLastWriteTime
+        protocolLayerOptions.XMsFileLastWriteTime
             = options.SmbProperties.LastWrittenOn.Value().ToString(
                 Azure::DateTime::DateFormat::Rfc3339, DateTime::TimeFractionFormat::AllDigits);
       }
       else
       {
-        protocolLayerOptions.FileLastWriteTime = std::string(FileCopySourceTime);
+        protocolLayerOptions.XMsFileLastWriteTime = std::string(FileCopySourceTime);
       }
       if (options.SmbProperties.ChangedOn.HasValue())
       {
-        protocolLayerOptions.FileChangeTime = options.SmbProperties.ChangedOn.Value().ToString(
+        protocolLayerOptions.XMsFileChangeTime = options.SmbProperties.ChangedOn.Value().ToString(
             Azure::DateTime::DateFormat::Rfc3339, DateTime::TimeFractionFormat::AllDigits);
       }
       if (options.PermissionCopyMode.HasValue())
       {
-        protocolLayerOptions.FilePermissionCopyMode = options.PermissionCopyMode.Value();
+        protocolLayerOptions.XMsFilePermissionCopyMode = _detail::Models::PermissionCopyModeType(
+            options.PermissionCopyMode.Value().ToString());
         if (options.PermissionCopyMode.Value() == Models::PermissionCopyMode::Override)
         {
           if (options.Permission.HasValue())
           {
-            protocolLayerOptions.FilePermission = options.Permission;
-            protocolLayerOptions.FilePermissionFormat = options.FilePermissionFormat;
+            protocolLayerOptions.XMsFilePermission = options.Permission;
+            protocolLayerOptions.XMsFilePermissionFormat
+                = _detail::ToNullableEnum<_detail::Models::FilePermissionFormat>(
+                    options.FilePermissionFormat);
           }
           else if (options.SmbProperties.PermissionKey.HasValue())
           {
-            protocolLayerOptions.FilePermissionKey = options.SmbProperties.PermissionKey;
+            protocolLayerOptions.XMsFilePermissionKey = options.SmbProperties.PermissionKey;
           }
           else
           {
@@ -650,27 +721,34 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       }
       else
       {
-        protocolLayerOptions.FilePermissionCopyMode = Models::PermissionCopyMode::Source;
+        protocolLayerOptions.XMsFilePermissionCopyMode
+            = _detail::Models::PermissionCopyModeType::Source;
       }
     }
 
-    protocolLayerOptions.IgnoreReadOnly = options.IgnoreReadOnly;
-    protocolLayerOptions.SetArchiveAttribute = options.SetArchiveAttribute;
-    protocolLayerOptions.LeaseId = options.AccessConditions.LeaseId;
-    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
-    protocolLayerOptions.AllowSourceTrailingDot = m_clientConfiguration.AllowSourceTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
+    protocolLayerOptions.XMsFileCopyIgnoreReadonly = options.IgnoreReadOnly;
+    protocolLayerOptions.XMsFileCopySetArchive = options.SetArchiveAttribute;
+    protocolLayerOptions.XMsLeaseId = options.AccessConditions.LeaseId;
+    protocolLayerOptions.XMsAllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.XMsSourceAllowTrailingDot = m_clientConfiguration.AllowSourceTrailingDot;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
     if (options.PosixProperties.FileMode.HasValue())
     {
-      protocolLayerOptions.FileMode = options.PosixProperties.FileMode.Value().ToOctalFileMode();
+      protocolLayerOptions.XMsMode = options.PosixProperties.FileMode.Value().ToOctalFileMode();
     }
-    protocolLayerOptions.FileModeCopyMode = options.ModeCopyMode;
-    protocolLayerOptions.Owner = options.PosixProperties.Owner;
-    protocolLayerOptions.Group = options.PosixProperties.Group;
-    protocolLayerOptions.FileOwnerCopyMode = options.OwnerCopyMode;
+    protocolLayerOptions.XMsFileModeCopyMode
+        = _detail::ToNullableEnum<_detail::Models::ModeCopyMode>(options.ModeCopyMode);
+    protocolLayerOptions.XMsOwner = options.PosixProperties.Owner;
+    protocolLayerOptions.XMsGroup = options.PosixProperties.Group;
+    protocolLayerOptions.XMsFileOwnerCopyMode
+        = _detail::ToNullableEnum<_detail::Models::OwnerCopyMode>(options.OwnerCopyMode);
 
-    auto response = _detail::FileClient::StartCopy(
-        *m_pipeline, m_shareFileUrl, protocolLayerOptions, context);
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareFileUrl, m_pipeline)
+          .StartCopyFile(copySource, protocolLayerOptions, context);
+    });
 
     StartFileCopyOperation res;
     res.m_rawResponse = std::move(response.RawResponse);
@@ -684,42 +762,70 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const Azure::Core::Context& context) const
   {
     _detail::AssertPathAddressed(m_fileId, "AbortCopy");
-    auto protocolLayerOptions = _detail::FileClient::AbortFileCopyOptions();
-    protocolLayerOptions.CopyId = std::move(copyId);
-    protocolLayerOptions.LeaseId = options.AccessConditions.LeaseId;
-    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    return _detail::FileClient::AbortCopy(
-        *m_pipeline, m_shareFileUrl, protocolLayerOptions, context);
+    _detail::FileClientAbortCopyFileOptions protocolLayerOptions;
+    protocolLayerOptions.XMsLeaseId = options.AccessConditions.LeaseId;
+    protocolLayerOptions.XMsAllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareFileUrl, m_pipeline)
+          .AbortCopyFile(copyId, protocolLayerOptions, context);
+    });
+    return Azure::Response<Models::AbortFileCopyResult>(
+        Models::AbortFileCopyResult{}, std::move(response.RawResponse));
   }
 
   Azure::Response<Models::FileProperties> ShareFileClient::GetProperties(
       const GetFilePropertiesOptions& options,
       const Azure::Core::Context& context) const
   {
-    auto protocolLayerOptions = _detail::FileClient::GetFilePropertiesOptions();
-    protocolLayerOptions.LeaseId = options.AccessConditions.LeaseId;
-    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    auto response = _detail::FileClient::GetProperties(
-        *m_pipeline, m_shareFileUrl, protocolLayerOptions, context);
+    _detail::FileClientGetPropertiesFileOptions protocolLayerOptions;
+    protocolLayerOptions.XMsLeaseId = options.AccessConditions.LeaseId;
+    protocolLayerOptions.XMsAllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareFileUrl, m_pipeline)
+          .GetPropertiesFile(protocolLayerOptions, context);
+    });
     Models::FileProperties ret;
-    ret.CopyCompletedOn = std::move(response.Value.CopyCompletedOn);
+    ret.CopyCompletedOn = std::move(response.Value.CopyCompletionTime);
     ret.CopyId = std::move(response.Value.CopyId);
     ret.CopyProgress = std::move(response.Value.CopyProgress);
     ret.CopySource = std::move(response.Value.CopySource);
-    ret.CopyStatus = std::move(response.Value.CopyStatus);
+    ret.CopyStatus = _detail::ToNullableEnum<Models::CopyStatus>(response.Value.CopyStatus);
     ret.CopyStatusDescription = std::move(response.Value.CopyStatusDescription);
-    ret.ETag = std::move(response.Value.ETag);
-    ret.FileSize = response.Value.FileSize;
-    ret.HttpHeaders = std::move(response.Value.HttpHeaders);
-    ret.IsServerEncrypted = response.Value.IsServerEncrypted;
-    ret.LastModified = std::move(response.Value.LastModified);
-    ret.LeaseDuration = std::move(response.Value.LeaseDuration);
-    ret.LeaseState = std::move(response.Value.LeaseState);
-    ret.LeaseStatus = std::move(response.Value.LeaseStatus);
-    ret.Metadata = std::move(response.Value.Metadata);
-    ret.SmbProperties = std::move(response.Value.SmbProperties);
+    ret.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+    ret.FileSize = response.Value.ContentLength.ValueOr(0);
+    ret.HttpHeaders.ContentType = response.Value.ContentType.ValueOr(std::string());
+    ret.HttpHeaders.ContentEncoding = response.Value.ContentEncoding.ValueOr(std::string());
+    ret.HttpHeaders.CacheControl = response.Value.CacheControl.ValueOr(std::string());
+    ret.HttpHeaders.ContentDisposition = response.Value.ContentDisposition.ValueOr(std::string());
+    ret.HttpHeaders.ContentLanguage = response.Value.ContentLanguage.ValueOr(std::string());
+    ret.HttpHeaders.ContentHash
+        = _detail::DecodeContentHash(response.Value.ContentMd5, HashAlgorithm::Md5);
+    ret.IsServerEncrypted = response.Value.ServerEncrypted.ValueOr(false);
+    ret.LastModified = response.Value.LastModified.ValueOr(DateTime());
+    ret.LeaseDuration = _detail::ToNullableEnumFromString<Models::LeaseDurationType>(
+        response.Value.LeaseDuration);
+    ret.LeaseState
+        = _detail::ToNullableEnumFromString<Models::LeaseState>(response.Value.LeaseState);
+    ret.LeaseStatus
+        = _detail::ToNullableEnumFromString<Models::LeaseStatus>(response.Value.LeaseStatus);
+    if (response.Value.Metadata.HasValue())
+    {
+      ret.Metadata = std::move(response.Value.Metadata.Value());
+    }
+    ret.SmbProperties = _detail::ToPublicSmbProperties(
+        std::move(response.Value.FilePermissionKey),
+        std::move(response.Value.FileAttributes),
+        std::move(response.Value.FileCreationTime),
+        std::move(response.Value.FileLastWriteTime),
+        std::move(response.Value.FileChangeTime),
+        std::move(response.Value.FileId),
+        std::move(response.Value.FileParentId));
     if (response.Value.FileMode.HasValue())
     {
       ret.PosixProperties.FileMode
@@ -727,8 +833,9 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
     }
     ret.PosixProperties.Owner = std::move(response.Value.Owner);
     ret.PosixProperties.Group = std::move(response.Value.Group);
-    ret.PosixProperties.NfsFileType = std::move(response.Value.NfsFileType);
-    ret.PosixProperties.LinkCount = std::move(response.Value.LinkCount);
+    ret.PosixProperties.NfsFileType
+        = _detail::ToNullableEnum<Models::NfsFileType>(response.Value.NfsFileType);
+    ret.PosixProperties.LinkCount = response.Value.LinkCount;
     ret.FileName = std::move(response.Value.FileName);
     return Azure::Response<Models::FileProperties>(std::move(ret), std::move(response.RawResponse));
   }
@@ -740,72 +847,87 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const Azure::Core::Context& context) const
   {
     _detail::AssertPathAddressed(m_fileId, "SetProperties");
-    auto protocolLayerOptions = _detail::FileClient::SetFileHttpHeadersOptions();
-    protocolLayerOptions.FileAttributes = smbProperties.Attributes.ToString();
+    _detail::FileClientSetHttpHeadersFileOptions protocolLayerOptions;
+    protocolLayerOptions.XMsFileAttributes
+        = _detail::ToNullableFileAttributes(smbProperties.Attributes);
     if (smbProperties.CreatedOn.HasValue())
     {
-      protocolLayerOptions.FileCreationTime = smbProperties.CreatedOn.Value().ToString(
+      protocolLayerOptions.XMsFileCreationTime = smbProperties.CreatedOn.Value().ToString(
           Azure::DateTime::DateFormat::Rfc3339, DateTime::TimeFractionFormat::AllDigits);
     }
     if (smbProperties.LastWrittenOn.HasValue())
     {
-      protocolLayerOptions.FileLastWriteTime = smbProperties.LastWrittenOn.Value().ToString(
+      protocolLayerOptions.XMsFileLastWriteTime = smbProperties.LastWrittenOn.Value().ToString(
           Azure::DateTime::DateFormat::Rfc3339, DateTime::TimeFractionFormat::AllDigits);
     }
     if (smbProperties.ChangedOn.HasValue())
     {
-      protocolLayerOptions.FileChangeTime = smbProperties.ChangedOn.Value().ToString(
+      protocolLayerOptions.XMsFileChangeTime = smbProperties.ChangedOn.Value().ToString(
           Azure::DateTime::DateFormat::Rfc3339, DateTime::TimeFractionFormat::AllDigits);
     }
-    protocolLayerOptions.FileContentLength = options.Size;
-    protocolLayerOptions.LeaseId = options.AccessConditions.LeaseId;
+    protocolLayerOptions.XMsContentLength = options.Size;
+    protocolLayerOptions.XMsLeaseId = options.AccessConditions.LeaseId;
     if (options.Permission.HasValue())
     {
-      protocolLayerOptions.FilePermission = options.Permission;
+      protocolLayerOptions.XMsFilePermission = _detail::ToNonEmptyNullable(options.Permission);
     }
     else if (smbProperties.PermissionKey.HasValue())
     {
-      protocolLayerOptions.FilePermissionKey = smbProperties.PermissionKey;
+      protocolLayerOptions.XMsFilePermissionKey
+          = _detail::ToNonEmptyNullable(smbProperties.PermissionKey);
     }
 
     if (!httpHeaders.ContentType.empty())
     {
-      protocolLayerOptions.FileContentType = httpHeaders.ContentType;
+      protocolLayerOptions.XMsContentType = httpHeaders.ContentType;
     }
     if (!httpHeaders.ContentEncoding.empty())
     {
-      protocolLayerOptions.FileContentEncoding = httpHeaders.ContentEncoding;
+      protocolLayerOptions.XMsContentEncoding = httpHeaders.ContentEncoding;
     }
     if (!httpHeaders.ContentLanguage.empty())
     {
-      protocolLayerOptions.FileContentLanguage = httpHeaders.ContentLanguage;
+      protocolLayerOptions.XMsContentLanguage = httpHeaders.ContentLanguage;
     }
     if (!httpHeaders.CacheControl.empty())
     {
-      protocolLayerOptions.FileCacheControl = httpHeaders.CacheControl;
+      protocolLayerOptions.XMsCacheControl = httpHeaders.CacheControl;
     }
     if (!httpHeaders.ContentDisposition.empty())
     {
-      protocolLayerOptions.FileContentDisposition = httpHeaders.ContentDisposition;
+      protocolLayerOptions.XMsContentDisposition = httpHeaders.ContentDisposition;
     }
-    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    protocolLayerOptions.FilePermissionFormat = options.FilePermissionFormat;
+    protocolLayerOptions.XMsAllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    protocolLayerOptions.XMsFilePermissionFormat
+        = _detail::ToNullableEnum<_detail::Models::FilePermissionFormat>(
+            options.FilePermissionFormat);
     if (options.PosixProperties.FileMode.HasValue())
     {
-      protocolLayerOptions.FileMode = options.PosixProperties.FileMode.Value().ToOctalFileMode();
+      protocolLayerOptions.XMsMode = options.PosixProperties.FileMode.Value().ToOctalFileMode();
     }
-    protocolLayerOptions.Owner = options.PosixProperties.Owner;
-    protocolLayerOptions.Group = options.PosixProperties.Group;
+    protocolLayerOptions.XMsOwner = options.PosixProperties.Owner;
+    protocolLayerOptions.XMsGroup = options.PosixProperties.Group;
 
-    auto response = _detail::FileClient::SetHttpHeaders(
-        *m_pipeline, m_shareFileUrl, protocolLayerOptions, context);
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareFileUrl, m_pipeline)
+          .SetHttpHeadersFile(protocolLayerOptions, context);
+    });
 
     Models::SetFilePropertiesResult ret;
-    ret.ETag = std::move(response.Value.ETag);
-    ret.IsServerEncrypted = response.Value.IsServerEncrypted;
-    ret.LastModified = std::move(response.Value.LastModified);
-    ret.SmbProperties = std::move(response.Value.SmbProperties);
+    ret.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+    ret.IsServerEncrypted = response.Value.RequestServerEncrypted.ValueOr(false);
+    ret.LastModified = response.Value.LastModified.ValueOr(DateTime());
+    ret.SmbProperties = _detail::ToPublicSmbProperties(
+        std::move(response.Value.FilePermissionKey),
+        std::move(response.Value.FileAttributes),
+        std::move(response.Value.FileCreationTime),
+        std::move(response.Value.FileLastWriteTime),
+        std::move(response.Value.FileChangeTime),
+        std::move(response.Value.FileId),
+        std::move(response.Value.FileParentId));
     if (response.Value.FileMode.HasValue())
     {
       ret.PosixProperties.FileMode
@@ -813,7 +935,7 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
     }
     ret.PosixProperties.Owner = std::move(response.Value.Owner);
     ret.PosixProperties.Group = std::move(response.Value.Group);
-    ret.PosixProperties.LinkCount = std::move(response.Value.LinkCount);
+    ret.PosixProperties.LinkCount = response.Value.LinkCount;
     return Azure::Response<Models::SetFilePropertiesResult>(
         std::move(ret), std::move(response.RawResponse));
   }
@@ -824,14 +946,22 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const Azure::Core::Context& context) const
   {
     _detail::AssertPathAddressed(m_fileId, "SetMetadata");
-    auto protocolLayerOptions = _detail::FileClient::SetFileMetadataOptions();
-    protocolLayerOptions.Metadata
-        = std::map<std::string, std::string>(metadata.begin(), metadata.end());
-    protocolLayerOptions.LeaseId = options.AccessConditions.LeaseId;
-    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    return _detail::FileClient::SetMetadata(
-        *m_pipeline, m_shareFileUrl, protocolLayerOptions, context);
+    _detail::FileClientSetMetadataFileOptions protocolLayerOptions;
+    protocolLayerOptions.Metadata = _detail::ToGeneratedMetadata(metadata);
+    protocolLayerOptions.XMsLeaseId = options.AccessConditions.LeaseId;
+    protocolLayerOptions.XMsAllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareFileUrl, m_pipeline)
+          .SetMetadataFile(protocolLayerOptions, context);
+    });
+    Models::SetFileMetadataResult ret;
+    ret.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+    ret.IsServerEncrypted = response.Value.RequestServerEncrypted.ValueOr(false);
+    return Azure::Response<Models::SetFileMetadataResult>(
+        std::move(ret), std::move(response.RawResponse));
   }
 
   Azure::Response<Models::UploadFileRangeResult> ShareFileClient::UploadRange(
@@ -841,20 +971,35 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const Azure::Core::Context& context) const
   {
     _detail::AssertPathAddressed(m_fileId, "UploadRange");
-    auto protocolLayerOptions = _detail::FileClient::UploadFileRangeOptions();
-    protocolLayerOptions.FileRangeWrite = "update";
-    protocolLayerOptions.Range = std::string("bytes=") + std::to_string(offset) + std::string("-")
+    const std::string range = std::string("bytes=") + std::to_string(offset) + std::string("-")
         + std::to_string(offset + content.Length() - 1);
-    protocolLayerOptions.LeaseId = options.AccessConditions.LeaseId;
-    protocolLayerOptions.FileLastWrittenMode = options.FileLastWrittenMode;
-    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
+    _detail::FileClientUploadRangeFileOptions protocolLayerOptions;
+    protocolLayerOptions.XMsLeaseId = options.AccessConditions.LeaseId;
+    protocolLayerOptions.XMsFileLastWriteTime
+        = _detail::ToNullableEnum<_detail::Models::FileLastWrittenMode>(
+            options.FileLastWrittenMode);
+    protocolLayerOptions.XMsAllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+
+    auto toPublicResult = [](Azure::Response<_detail::Models::UploadRangeFileResult>&& resp) {
+      Models::UploadFileRangeResult ret;
+      ret.ETag = resp.Value.Etag.ValueOr(Azure::ETag());
+      ret.LastModified = resp.Value.LastModified.ValueOr(DateTime());
+      ret.TransactionalContentHash
+          = _detail::DecodeContentHash(resp.Value.ContentMd5, HashAlgorithm::Md5);
+      ret.IsServerEncrypted = resp.Value.RequestServerEncrypted.ValueOr(false);
+      return Azure::Response<Models::UploadFileRangeResult>(
+          std::move(ret), std::move(resp.RawResponse));
+    };
+
     if (options.TransactionalContentHash.HasValue())
     {
       AZURE_ASSERT_MSG(
           options.TransactionalContentHash.Value().Algorithm == HashAlgorithm::Md5,
           "This operation only supports MD5 content hash.");
-      protocolLayerOptions.ContentMD5 = options.TransactionalContentHash.Value().Value;
+      protocolLayerOptions.ContentMd5 = options.TransactionalContentHash.Value().Value;
     }
     else
     {
@@ -864,24 +1009,41 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       if (validationOptions.HasValue()
           && validationOptions.Value().Algorithm != StorageChecksumAlgorithm::None)
       {
-        protocolLayerOptions.StructuredBodyType = _internal::CrcStructuredMessage;
-        protocolLayerOptions.StructuredContentLength = content.Length();
+        protocolLayerOptions.XMsStructuredBody = _internal::CrcStructuredMessage;
+        protocolLayerOptions.XMsStructuredContentLength = content.Length();
         _internal::StructuredMessageEncodingStreamOptions encodingStreamOptions;
         encodingStreamOptions.Flags = _internal::StructuredMessageFlags::Crc64;
         auto structuredContent
             = _internal::StructuredMessageEncodingStream(&content, encodingStreamOptions);
-        auto response = _detail::FileClient::UploadRange(
-            *m_pipeline, m_shareFileUrl, structuredContent, protocolLayerOptions, context);
+        auto response = _internal::InvokeStorageProtocol([&] {
+          return _detail::FileClient(m_shareFileUrl, m_pipeline)
+              .UploadRangeFile(
+                  range,
+                  _detail::Models::FileRangeWriteType::Update,
+                  structuredContent.Length(),
+                  structuredContent,
+                  protocolLayerOptions,
+                  context);
+        });
         if (response.RawResponse->GetHeaders().count("x-ms-structured-body") == 0)
         {
           throw Azure::Storage::StorageException(
               "Structured message response without x-ms-structured-body header.");
         }
-        return response;
+        return toPublicResult(std::move(response));
       }
     }
-    return _detail::FileClient::UploadRange(
-        *m_pipeline, m_shareFileUrl, content, protocolLayerOptions, context);
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareFileUrl, m_pipeline)
+          .UploadRangeFile(
+              range,
+              _detail::Models::FileRangeWriteType::Update,
+              content.Length(),
+              content,
+              protocolLayerOptions,
+              context);
+    });
+    return toPublicResult(std::move(response));
   }
 
   Azure::Response<Models::ClearFileRangeResult> ShareFileClient::ClearRange(
@@ -891,25 +1053,26 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const Azure::Core::Context& context) const
   {
     _detail::AssertPathAddressed(m_fileId, "ClearRange");
-    auto protocolLayerOptions = _detail::FileClient::UploadFileRangeOptions();
-    protocolLayerOptions.FileRangeWrite = "clear";
-    protocolLayerOptions.Range = std::string("bytes=") + std::to_string(offset) + std::string("-")
+    const std::string range = std::string("bytes=") + std::to_string(offset) + std::string("-")
         + std::to_string(offset + length - 1);
-
-    protocolLayerOptions.LeaseId = options.AccessConditions.LeaseId;
-    protocolLayerOptions.FileLastWrittenMode = options.FileLastWrittenMode;
-    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    auto response = _detail::FileClient::UploadRange(
-        *m_pipeline,
-        m_shareFileUrl,
-        *Azure::Core::IO::_internal::NullBodyStream::GetNullBodyStream(),
-        protocolLayerOptions,
-        context);
+    _detail::FileClientUploadRangeFileOptions protocolLayerOptions;
+    protocolLayerOptions.XMsLeaseId = options.AccessConditions.LeaseId;
+    protocolLayerOptions.XMsFileLastWriteTime
+        = _detail::ToNullableEnum<_detail::Models::FileLastWrittenMode>(
+            options.FileLastWrittenMode);
+    protocolLayerOptions.XMsAllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareFileUrl, m_pipeline)
+          .UploadRangeFile(
+              range, _detail::Models::FileRangeWriteType::Clear, 0, protocolLayerOptions, context);
+    });
     Models::ClearFileRangeResult ret;
-    ret.ETag = std::move(response.Value.ETag);
-    ret.IsServerEncrypted = response.Value.IsServerEncrypted;
-    ret.LastModified = std::move(response.Value.LastModified);
+    ret.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+    ret.IsServerEncrypted = response.Value.RequestServerEncrypted.ValueOr(false);
+    ret.LastModified = response.Value.LastModified.ValueOr(DateTime());
     return Azure::Response<Models::ClearFileRangeResult>(
         std::move(ret), std::move(response.RawResponse));
   }
@@ -919,7 +1082,7 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const Azure::Core::Context& context) const
   {
     _detail::AssertPathAddressed(m_fileId, "GetRangeList");
-    auto protocolLayerOptions = _detail::FileClient::GetFileRangeListOptions();
+    _detail::FileClientListAllRangesFileOptions protocolLayerOptions;
     if (options.Range.HasValue())
     {
       if (options.Range.Value().Length.HasValue())
@@ -936,23 +1099,28 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       }
     }
 
-    protocolLayerOptions.LeaseId = options.AccessConditions.LeaseId;
-    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
+    protocolLayerOptions.XMsLeaseId = options.AccessConditions.LeaseId;
+    protocolLayerOptions.XMsAllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
     protocolLayerOptions.Marker = options.ContinuationToken;
-    protocolLayerOptions.MaxResults = options.PageSizeHint;
-    auto response = _detail::FileClient::GetRangeList(
-        *m_pipeline, m_shareFileUrl, protocolLayerOptions, context);
+    protocolLayerOptions.Maxresults = options.PageSizeHint;
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareFileUrl, m_pipeline)
+          .ListAllRangesFile(protocolLayerOptions, context);
+    });
     Models::GetFileRangeListResult ret;
-    ret.Ranges = std::move(response.Value.Ranges);
-    ret.ClearRanges = std::move(response.Value.ClearRanges);
-    ret.LastModified = std::move(response.Value.LastModified);
-    ret.ETag = std::move(response.Value.ETag);
-    ret.FileSize = response.Value.FileSize;
-    if (!response.Value.NextMarker.empty())
+    ret.Ranges = _detail::ToPublicHttpRanges(response.Value.Ranges);
+    ret.ClearRanges = _detail::ToPublicHttpRanges(response.Value.ClearRanges);
+    ret.LastModified = response.Value.LastModified.ValueOr(DateTime());
+    ret.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+    ret.FileSize = response.Value.FileContentLength;
+    if (response.Value.NextMarker.HasValue() && !response.Value.NextMarker.Value().empty())
     {
-      throw StorageException("Service returned a continuation token (NextMarker). Please use "
-                             "GetAllRangeList() to iterate the paged response.");
+      throw StorageException(
+          "Service returned a continuation token (NextMarker). Please use "
+          "GetAllRangeList() to iterate the paged response.");
     }
     return Azure::Response<Models::GetFileRangeListResult>(
         std::move(ret), std::move(response.RawResponse));
@@ -964,7 +1132,7 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const Azure::Core::Context& context) const
   {
     _detail::AssertPathAddressed(m_fileId, "GetRangeListDiff");
-    auto protocolLayerOptions = _detail::FileClient::GetFileRangeListOptions();
+    _detail::FileClientListAllRangesFileOptions protocolLayerOptions;
     if (options.Range.HasValue())
     {
       if (options.Range.Value().Length.HasValue())
@@ -982,24 +1150,29 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
     }
 
     protocolLayerOptions.Prevsharesnapshot = std::move(previousShareSnapshot);
-    protocolLayerOptions.LeaseId = options.AccessConditions.LeaseId;
-    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    protocolLayerOptions.SupportRename = options.IncludeRenames;
+    protocolLayerOptions.XMsLeaseId = options.AccessConditions.LeaseId;
+    protocolLayerOptions.XMsAllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    protocolLayerOptions.XMsFileSupportRename = options.IncludeRenames;
     protocolLayerOptions.Marker = options.ContinuationToken;
-    protocolLayerOptions.MaxResults = options.PageSizeHint;
-    auto response = _detail::FileClient::GetRangeList(
-        *m_pipeline, m_shareFileUrl, protocolLayerOptions, context);
+    protocolLayerOptions.Maxresults = options.PageSizeHint;
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareFileUrl, m_pipeline)
+          .ListAllRangesFile(protocolLayerOptions, context);
+    });
     Models::GetFileRangeListResult ret;
-    ret.Ranges = std::move(response.Value.Ranges);
-    ret.ClearRanges = std::move(response.Value.ClearRanges);
-    ret.LastModified = std::move(response.Value.LastModified);
-    ret.ETag = std::move(response.Value.ETag);
-    ret.FileSize = response.Value.FileSize;
-    if (!response.Value.NextMarker.empty())
+    ret.Ranges = _detail::ToPublicHttpRanges(response.Value.Ranges);
+    ret.ClearRanges = _detail::ToPublicHttpRanges(response.Value.ClearRanges);
+    ret.LastModified = response.Value.LastModified.ValueOr(DateTime());
+    ret.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+    ret.FileSize = response.Value.FileContentLength;
+    if (response.Value.NextMarker.HasValue() && !response.Value.NextMarker.Value().empty())
     {
-      throw StorageException("Service returned a continuation token (NextMarker). Please use "
-                             "GetAllRangeListDiff() to iterate the paged response.");
+      throw StorageException(
+          "Service returned a continuation token (NextMarker). Please use "
+          "GetAllRangeListDiff() to iterate the paged response.");
     }
     return Azure::Response<Models::GetFileRangeListResult>(
         std::move(ret), std::move(response.RawResponse));
@@ -1010,7 +1183,7 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const Azure::Core::Context& context) const
   {
     _detail::AssertPathAddressed(m_fileId, "GetAllRangeList");
-    auto protocolLayerOptions = _detail::FileClient::GetFileRangeListOptions();
+    _detail::FileClientListAllRangesFileOptions protocolLayerOptions;
     if (options.Range.HasValue())
     {
       if (options.Range.Value().Length.HasValue())
@@ -1027,28 +1200,32 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       }
     }
 
-    protocolLayerOptions.LeaseId = options.AccessConditions.LeaseId;
-    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
+    protocolLayerOptions.XMsLeaseId = options.AccessConditions.LeaseId;
+    protocolLayerOptions.XMsAllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
     protocolLayerOptions.Marker = options.ContinuationToken;
-    protocolLayerOptions.MaxResults
+    protocolLayerOptions.Maxresults
         = options.PageSizeHint.ValueOr(DefaultListAllRangesPageSizeHint);
 
-    auto response = _detail::FileClient::GetRangeList(
-        *m_pipeline, m_shareFileUrl, protocolLayerOptions, context);
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareFileUrl, m_pipeline)
+          .ListAllRangesFile(protocolLayerOptions, context);
+    });
 
     GetFileRangeListPagedResponse pagedResponse;
-    pagedResponse.Ranges = std::move(response.Value.Ranges);
-    pagedResponse.ClearRanges = std::move(response.Value.ClearRanges);
-    pagedResponse.LastModified = std::move(response.Value.LastModified);
-    pagedResponse.ETag = std::move(response.Value.ETag);
-    pagedResponse.FileSize = response.Value.FileSize;
+    pagedResponse.Ranges = _detail::ToPublicHttpRanges(response.Value.Ranges);
+    pagedResponse.ClearRanges = _detail::ToPublicHttpRanges(response.Value.ClearRanges);
+    pagedResponse.LastModified = response.Value.LastModified.ValueOr(DateTime());
+    pagedResponse.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+    pagedResponse.FileSize = response.Value.FileContentLength;
     pagedResponse.m_shareFileClient = std::make_shared<ShareFileClient>(*this);
     pagedResponse.m_operationOptions = options;
     pagedResponse.CurrentPageToken = options.ContinuationToken.ValueOr(std::string());
-    if (!response.Value.NextMarker.empty())
+    if (response.Value.NextMarker.HasValue() && !response.Value.NextMarker.Value().empty())
     {
-      pagedResponse.NextPageToken = response.Value.NextMarker;
+      pagedResponse.NextPageToken = std::move(response.Value.NextMarker);
     }
     pagedResponse.RawResponse = std::move(response.RawResponse);
     return pagedResponse;
@@ -1060,7 +1237,7 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const Azure::Core::Context& context) const
   {
     _detail::AssertPathAddressed(m_fileId, "GetAllRangeListDiff");
-    auto protocolLayerOptions = _detail::FileClient::GetFileRangeListOptions();
+    _detail::FileClientListAllRangesFileOptions protocolLayerOptions;
     if (options.Range.HasValue())
     {
       if (options.Range.Value().Length.HasValue())
@@ -1078,30 +1255,34 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
     }
 
     protocolLayerOptions.Prevsharesnapshot = previousShareSnapshot;
-    protocolLayerOptions.LeaseId = options.AccessConditions.LeaseId;
-    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    protocolLayerOptions.SupportRename = options.IncludeRenames;
+    protocolLayerOptions.XMsLeaseId = options.AccessConditions.LeaseId;
+    protocolLayerOptions.XMsAllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    protocolLayerOptions.XMsFileSupportRename = options.IncludeRenames;
     protocolLayerOptions.Marker = options.ContinuationToken;
-    protocolLayerOptions.MaxResults
+    protocolLayerOptions.Maxresults
         = options.PageSizeHint.ValueOr(DefaultListAllRangesPageSizeHint);
 
-    auto response = _detail::FileClient::GetRangeList(
-        *m_pipeline, m_shareFileUrl, protocolLayerOptions, context);
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareFileUrl, m_pipeline)
+          .ListAllRangesFile(protocolLayerOptions, context);
+    });
 
     GetFileRangeListPagedResponse pagedResponse;
-    pagedResponse.Ranges = std::move(response.Value.Ranges);
-    pagedResponse.ClearRanges = std::move(response.Value.ClearRanges);
-    pagedResponse.LastModified = std::move(response.Value.LastModified);
-    pagedResponse.ETag = std::move(response.Value.ETag);
-    pagedResponse.FileSize = response.Value.FileSize;
+    pagedResponse.Ranges = _detail::ToPublicHttpRanges(response.Value.Ranges);
+    pagedResponse.ClearRanges = _detail::ToPublicHttpRanges(response.Value.ClearRanges);
+    pagedResponse.LastModified = response.Value.LastModified.ValueOr(DateTime());
+    pagedResponse.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+    pagedResponse.FileSize = response.Value.FileContentLength;
     pagedResponse.m_shareFileClient = std::make_shared<ShareFileClient>(*this);
     pagedResponse.m_operationOptions = options;
     pagedResponse.m_previousShareSnapshot = std::move(previousShareSnapshot);
     pagedResponse.CurrentPageToken = options.ContinuationToken.ValueOr(std::string());
-    if (!response.Value.NextMarker.empty())
+    if (response.Value.NextMarker.HasValue() && !response.Value.NextMarker.Value().empty())
     {
-      pagedResponse.NextPageToken = response.Value.NextMarker;
+      pagedResponse.NextPageToken = std::move(response.Value.NextMarker);
     }
     pagedResponse.RawResponse = std::move(response.RawResponse);
     return pagedResponse;
@@ -1112,53 +1293,34 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const Azure::Core::Context& context) const
   {
     _detail::AssertPathAddressed(m_fileId, "ListHandles");
-    auto protocolLayerOptions = _detail::FileClient::ListFileHandlesOptions();
+    _detail::FileClientListHandlesFileOptions protocolLayerOptions;
     protocolLayerOptions.Marker = options.ContinuationToken;
-    protocolLayerOptions.MaxResults = options.PageSizeHint;
-    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    auto response = _detail::FileClient::ListHandles(
-        *m_pipeline, m_shareFileUrl, protocolLayerOptions, context);
+    protocolLayerOptions.Maxresults = options.PageSizeHint;
+    protocolLayerOptions.XMsAllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareFileUrl, m_pipeline)
+          .ListHandlesFile(protocolLayerOptions, context);
+    });
 
     ListFileHandlesPagedResponse pagedResponse;
 
-    for (auto& handle : response.Value.HandleList)
+    if (response.Value.HandleList.HasValue())
     {
-      Models::HandleItem fileHandle;
-      if (handle.Path.Encoded)
+      pagedResponse.FileHandles.reserve(response.Value.HandleList.Value().size());
+      for (auto& handle : response.Value.HandleList.Value())
       {
-        fileHandle.Path = Core::Url::Decode(handle.Path.Content);
+        pagedResponse.FileHandles.emplace_back(_detail::ToPublicHandleItem(std::move(handle)));
       }
-      else
-      {
-        fileHandle.Path = std::move(handle.Path.Content);
-      }
-      fileHandle.ClientIp = std::move(handle.ClientIp);
-      fileHandle.ClientName = std::move(handle.ClientName);
-      fileHandle.FileId = std::move(handle.FileId);
-      fileHandle.HandleId = std::move(handle.HandleId);
-      fileHandle.LastReconnectedOn = std::move(handle.LastReconnectedOn);
-      fileHandle.OpenedOn = std::move(handle.OpenedOn);
-      fileHandle.ParentId = std::move(handle.ParentId);
-      fileHandle.SessionId = std::move(handle.SessionId);
-      if (!handle.AccessRightList.empty())
-      {
-        Models::ShareFileHandleAccessRights accessRights;
-        for (auto& accessRight : handle.AccessRightList)
-        {
-          accessRights |= Models::ShareFileHandleAccessRights(accessRight.ToString());
-        }
-        fileHandle.AccessRights = std::move(accessRights);
-      }
-
-      pagedResponse.FileHandles.push_back(std::move(fileHandle));
     }
     pagedResponse.m_shareFileClient = std::make_shared<ShareFileClient>(*this);
     pagedResponse.m_operationOptions = options;
     pagedResponse.CurrentPageToken = options.ContinuationToken.ValueOr(std::string());
     if (!response.Value.NextMarker.empty())
     {
-      pagedResponse.NextPageToken = response.Value.NextMarker;
+      pagedResponse.NextPageToken = std::move(response.Value.NextMarker);
     }
     pagedResponse.RawResponse = std::move(response.RawResponse);
 
@@ -1172,12 +1334,15 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
   {
     _detail::AssertPathAddressed(m_fileId, "ForceCloseHandle");
     (void)options;
-    auto protocolLayerOptions = _detail::FileClient::ForceFileCloseHandlesOptions();
-    protocolLayerOptions.HandleId = handleId;
-    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    auto result = _detail::FileClient::ForceCloseHandles(
-        *m_pipeline, m_shareFileUrl, protocolLayerOptions, context);
+    _detail::FileClientForceCloseHandlesFileOptions protocolLayerOptions;
+    protocolLayerOptions.XMsAllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    auto result = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareFileUrl, m_pipeline)
+          .ForceCloseHandlesFile(handleId, protocolLayerOptions, context);
+    });
     return Azure::Response<Models::ForceCloseFileHandleResult>(
         Models::ForceCloseFileHandleResult(), std::move(result.RawResponse));
   }
@@ -1187,13 +1352,16 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const Azure::Core::Context& context) const
   {
     _detail::AssertPathAddressed(m_fileId, "ForceCloseAllHandles");
-    auto protocolLayerOptions = _detail::FileClient::ForceFileCloseHandlesOptions();
-    protocolLayerOptions.HandleId = FileAllHandles;
+    _detail::FileClientForceCloseHandlesFileOptions protocolLayerOptions;
     protocolLayerOptions.Marker = options.ContinuationToken;
-    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    auto response = _detail::FileClient::ForceCloseHandles(
-        *m_pipeline, m_shareFileUrl, protocolLayerOptions, context);
+    protocolLayerOptions.XMsAllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareFileUrl, m_pipeline)
+          .ForceCloseHandlesFile(FileAllHandles, protocolLayerOptions, context);
+    });
 
     ForceCloseAllFileHandlesPagedResponse pagedResponse;
 
@@ -1202,7 +1370,10 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
     pagedResponse.m_shareFileClient = std::make_shared<ShareFileClient>(*this);
     pagedResponse.m_operationOptions = options;
     pagedResponse.CurrentPageToken = options.ContinuationToken.ValueOr(std::string());
-    pagedResponse.NextPageToken = response.Value.ContinuationToken;
+    if (response.Value.Marker.HasValue() && !response.Value.Marker.Value().empty())
+    {
+      pagedResponse.NextPageToken = response.Value.Marker;
+    }
     pagedResponse.RawResponse = std::move(response.RawResponse);
 
     return pagedResponse;
@@ -1498,79 +1669,86 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const Azure::Core::Context& context) const
   {
     _detail::AssertPathAddressed(m_fileId, "UploadFrom");
-    _detail::FileClient::CreateFileOptions protocolLayerOptions;
-    protocolLayerOptions.FileContentLength = bufferSize;
-    protocolLayerOptions.FileAttributes = options.SmbProperties.Attributes.ToString();
+    _detail::FileClientCreateFileOptions protocolLayerOptions;
+    protocolLayerOptions.XMsFileAttributes
+        = _detail::ToNullableFileAttributes(options.SmbProperties.Attributes);
 
     if (options.SmbProperties.CreatedOn.HasValue())
     {
-      protocolLayerOptions.FileCreationTime = options.SmbProperties.CreatedOn.Value().ToString(
+      protocolLayerOptions.XMsFileCreationTime = options.SmbProperties.CreatedOn.Value().ToString(
           Azure::DateTime::DateFormat::Rfc3339, DateTime::TimeFractionFormat::AllDigits);
     }
 
     if (options.SmbProperties.LastWrittenOn.HasValue())
     {
-      protocolLayerOptions.FileLastWriteTime = options.SmbProperties.LastWrittenOn.Value().ToString(
-          Azure::DateTime::DateFormat::Rfc3339, DateTime::TimeFractionFormat::AllDigits);
+      protocolLayerOptions.XMsFileLastWriteTime
+          = options.SmbProperties.LastWrittenOn.Value().ToString(
+              Azure::DateTime::DateFormat::Rfc3339, DateTime::TimeFractionFormat::AllDigits);
     }
 
     if (options.SmbProperties.ChangedOn.HasValue())
     {
-      protocolLayerOptions.FileChangeTime = options.SmbProperties.ChangedOn.Value().ToString(
+      protocolLayerOptions.XMsFileChangeTime = options.SmbProperties.ChangedOn.Value().ToString(
           Azure::DateTime::DateFormat::Rfc3339, DateTime::TimeFractionFormat::AllDigits);
     }
     if (options.FilePermission.HasValue())
     {
-      protocolLayerOptions.FilePermission = options.FilePermission;
+      protocolLayerOptions.XMsFilePermission = _detail::ToNonEmptyNullable(options.FilePermission);
     }
     else if (options.SmbProperties.PermissionKey.HasValue())
     {
-      protocolLayerOptions.FilePermissionKey = options.SmbProperties.PermissionKey;
+      protocolLayerOptions.XMsFilePermissionKey
+          = _detail::ToNonEmptyNullable(options.SmbProperties.PermissionKey);
     }
 
     if (!options.HttpHeaders.ContentType.empty())
     {
-      protocolLayerOptions.FileContentType = options.HttpHeaders.ContentType;
+      protocolLayerOptions.XMsContentType = options.HttpHeaders.ContentType;
     }
     if (!options.HttpHeaders.ContentEncoding.empty())
     {
-      protocolLayerOptions.FileContentEncoding = options.HttpHeaders.ContentEncoding;
+      protocolLayerOptions.XMsContentEncoding = options.HttpHeaders.ContentEncoding;
     }
     if (!options.HttpHeaders.ContentLanguage.empty())
     {
-      protocolLayerOptions.FileContentLanguage = options.HttpHeaders.ContentLanguage;
+      protocolLayerOptions.XMsContentLanguage = options.HttpHeaders.ContentLanguage;
     }
     if (!options.HttpHeaders.CacheControl.empty())
     {
-      protocolLayerOptions.FileCacheControl = options.HttpHeaders.CacheControl;
+      protocolLayerOptions.XMsCacheControl = options.HttpHeaders.CacheControl;
     }
     if (!options.HttpHeaders.ContentDisposition.empty())
     {
-      protocolLayerOptions.FileContentDisposition = options.HttpHeaders.ContentDisposition;
+      protocolLayerOptions.XMsContentDisposition = options.HttpHeaders.ContentDisposition;
     }
     if (!options.HttpHeaders.ContentHash.Value.empty())
     {
       AZURE_ASSERT_MSG(
           options.HttpHeaders.ContentHash.Algorithm == HashAlgorithm::Md5,
           "This operation only supports MD5 content hash.");
-      protocolLayerOptions.FileContentMD5 = options.HttpHeaders.ContentHash.Value;
+      protocolLayerOptions.XMsContentMd5 = options.HttpHeaders.ContentHash.Value;
     }
-    protocolLayerOptions.Metadata
-        = std::map<std::string, std::string>(options.Metadata.begin(), options.Metadata.end());
-    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    protocolLayerOptions.FilePermissionFormat = options.FilePermissionFormat;
+    protocolLayerOptions.Metadata = _detail::ToGeneratedMetadata(options.Metadata);
+    protocolLayerOptions.XMsAllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    protocolLayerOptions.XMsFilePermissionFormat
+        = _detail::ToNullableEnum<_detail::Models::FilePermissionFormat>(
+            options.FilePermissionFormat);
     if (options.PosixProperties.FileMode.HasValue())
     {
-      protocolLayerOptions.FileMode = options.PosixProperties.FileMode.Value().ToOctalFileMode();
+      protocolLayerOptions.XMsMode = options.PosixProperties.FileMode.Value().ToOctalFileMode();
     }
-    protocolLayerOptions.Owner = options.PosixProperties.Owner;
-    protocolLayerOptions.Group = options.PosixProperties.Group;
-    protocolLayerOptions.NfsFileType = options.PosixProperties.NfsFileType;
+    protocolLayerOptions.XMsOwner = options.PosixProperties.Owner;
+    protocolLayerOptions.XMsGroup = options.PosixProperties.Group;
+    protocolLayerOptions.XMsFileFileType = _detail::ToNullableEnum<_detail::Models::NfsFileType>(
+        options.PosixProperties.NfsFileType);
 
-    auto emptyBody = Core::IO::_internal::NullBodyStream();
-    auto createResult = _detail::FileClient::Create(
-        *m_pipeline, m_shareFileUrl, emptyBody, protocolLayerOptions, context);
+    auto createResult = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareFileUrl, m_pipeline)
+          .CreateFile(static_cast<std::int64_t>(bufferSize), protocolLayerOptions, context);
+    });
 
     auto uploadPageFunc = [&](int64_t offset, int64_t length, int64_t chunkId, int64_t numChunks) {
       (void)chunkId;
@@ -1601,7 +1779,7 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
     }
 
     Models::UploadFileFromResult result;
-    result.IsServerEncrypted = createResult.Value.IsServerEncrypted;
+    result.IsServerEncrypted = createResult.Value.RequestServerEncrypted.ValueOr(false);
     return Azure::Response<Models::UploadFileFromResult>(
         std::move(result), std::move(createResult.RawResponse));
   }
@@ -1614,79 +1792,86 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
     _detail::AssertPathAddressed(m_fileId, "UploadFrom");
     _internal::FileReader fileReader(fileName);
 
-    _detail::FileClient::CreateFileOptions protocolLayerOptions;
-    protocolLayerOptions.FileContentLength = fileReader.GetFileSize();
-    protocolLayerOptions.FileAttributes = options.SmbProperties.Attributes.ToString();
+    _detail::FileClientCreateFileOptions protocolLayerOptions;
+    protocolLayerOptions.XMsFileAttributes
+        = _detail::ToNullableFileAttributes(options.SmbProperties.Attributes);
 
     if (options.SmbProperties.CreatedOn.HasValue())
     {
-      protocolLayerOptions.FileCreationTime = options.SmbProperties.CreatedOn.Value().ToString(
+      protocolLayerOptions.XMsFileCreationTime = options.SmbProperties.CreatedOn.Value().ToString(
           Azure::DateTime::DateFormat::Rfc3339, DateTime::TimeFractionFormat::AllDigits);
     }
 
     if (options.SmbProperties.LastWrittenOn.HasValue())
     {
-      protocolLayerOptions.FileLastWriteTime = options.SmbProperties.LastWrittenOn.Value().ToString(
-          Azure::DateTime::DateFormat::Rfc3339, DateTime::TimeFractionFormat::AllDigits);
+      protocolLayerOptions.XMsFileLastWriteTime
+          = options.SmbProperties.LastWrittenOn.Value().ToString(
+              Azure::DateTime::DateFormat::Rfc3339, DateTime::TimeFractionFormat::AllDigits);
     }
 
     if (options.SmbProperties.ChangedOn.HasValue())
     {
-      protocolLayerOptions.FileChangeTime = options.SmbProperties.ChangedOn.Value().ToString(
+      protocolLayerOptions.XMsFileChangeTime = options.SmbProperties.ChangedOn.Value().ToString(
           Azure::DateTime::DateFormat::Rfc3339, DateTime::TimeFractionFormat::AllDigits);
     }
     if (options.FilePermission.HasValue())
     {
-      protocolLayerOptions.FilePermission = options.FilePermission;
+      protocolLayerOptions.XMsFilePermission = _detail::ToNonEmptyNullable(options.FilePermission);
     }
     else if (options.SmbProperties.PermissionKey.HasValue())
     {
-      protocolLayerOptions.FilePermissionKey = options.SmbProperties.PermissionKey;
+      protocolLayerOptions.XMsFilePermissionKey
+          = _detail::ToNonEmptyNullable(options.SmbProperties.PermissionKey);
     }
 
     if (!options.HttpHeaders.ContentType.empty())
     {
-      protocolLayerOptions.FileContentType = options.HttpHeaders.ContentType;
+      protocolLayerOptions.XMsContentType = options.HttpHeaders.ContentType;
     }
     if (!options.HttpHeaders.ContentEncoding.empty())
     {
-      protocolLayerOptions.FileContentEncoding = options.HttpHeaders.ContentEncoding;
+      protocolLayerOptions.XMsContentEncoding = options.HttpHeaders.ContentEncoding;
     }
     if (!options.HttpHeaders.ContentLanguage.empty())
     {
-      protocolLayerOptions.FileContentLanguage = options.HttpHeaders.ContentLanguage;
+      protocolLayerOptions.XMsContentLanguage = options.HttpHeaders.ContentLanguage;
     }
     if (!options.HttpHeaders.CacheControl.empty())
     {
-      protocolLayerOptions.FileCacheControl = options.HttpHeaders.CacheControl;
+      protocolLayerOptions.XMsCacheControl = options.HttpHeaders.CacheControl;
     }
     if (!options.HttpHeaders.ContentDisposition.empty())
     {
-      protocolLayerOptions.FileContentDisposition = options.HttpHeaders.ContentDisposition;
+      protocolLayerOptions.XMsContentDisposition = options.HttpHeaders.ContentDisposition;
     }
     if (!options.HttpHeaders.ContentHash.Value.empty())
     {
       AZURE_ASSERT_MSG(
           options.HttpHeaders.ContentHash.Algorithm == HashAlgorithm::Md5,
           "This operation only supports MD5 content hash.");
-      protocolLayerOptions.FileContentMD5 = options.HttpHeaders.ContentHash.Value;
+      protocolLayerOptions.XMsContentMd5 = options.HttpHeaders.ContentHash.Value;
     }
-    protocolLayerOptions.Metadata
-        = std::map<std::string, std::string>(options.Metadata.begin(), options.Metadata.end());
-    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    protocolLayerOptions.FilePermissionFormat = options.FilePermissionFormat;
+    protocolLayerOptions.Metadata = _detail::ToGeneratedMetadata(options.Metadata);
+    protocolLayerOptions.XMsAllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    protocolLayerOptions.XMsFilePermissionFormat
+        = _detail::ToNullableEnum<_detail::Models::FilePermissionFormat>(
+            options.FilePermissionFormat);
     if (options.PosixProperties.FileMode.HasValue())
     {
-      protocolLayerOptions.FileMode = options.PosixProperties.FileMode.Value().ToOctalFileMode();
+      protocolLayerOptions.XMsMode = options.PosixProperties.FileMode.Value().ToOctalFileMode();
     }
-    protocolLayerOptions.Owner = options.PosixProperties.Owner;
-    protocolLayerOptions.Group = options.PosixProperties.Group;
-    protocolLayerOptions.NfsFileType = options.PosixProperties.NfsFileType;
+    protocolLayerOptions.XMsOwner = options.PosixProperties.Owner;
+    protocolLayerOptions.XMsGroup = options.PosixProperties.Group;
+    protocolLayerOptions.XMsFileFileType = _detail::ToNullableEnum<_detail::Models::NfsFileType>(
+        options.PosixProperties.NfsFileType);
 
-    auto emptyBody = Core::IO::_internal::NullBodyStream();
-    auto createResult = _detail::FileClient::Create(
-        *m_pipeline, m_shareFileUrl, emptyBody, protocolLayerOptions, context);
+    auto createResult = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareFileUrl, m_pipeline)
+          .CreateFile(fileReader.GetFileSize(), protocolLayerOptions, context);
+    });
 
     auto uploadPageFunc = [&](int64_t offset, int64_t length, int64_t chunkId, int64_t numChunks) {
       (void)chunkId;
@@ -1717,7 +1902,7 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
     }
 
     Models::UploadFileFromResult result;
-    result.IsServerEncrypted = createResult.Value.IsServerEncrypted;
+    result.IsServerEncrypted = createResult.Value.RequestServerEncrypted.ValueOr(false);
     return Azure::Response<Models::UploadFileFromResult>(
         std::move(result), std::move(createResult.RawResponse));
   }
@@ -1733,18 +1918,19 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
     AZURE_ASSERT_MSG(sourceRange.Length.HasValue(), "Source length cannot be null.");
     int64_t rangeLength = sourceRange.Length.Value();
 
-    auto protocolLayerOptions = _detail::FileClient::UploadFileRangeFromUriOptions();
-    protocolLayerOptions.Range = std::string("bytes=") + std::to_string(destinationOffset)
+    const std::string range = std::string("bytes=") + std::to_string(destinationOffset)
         + std::string("-") + std::to_string(destinationOffset + rangeLength - 1);
-    protocolLayerOptions.CopySource = sourceUri;
-    protocolLayerOptions.LeaseId = options.AccessConditions.LeaseId;
-    protocolLayerOptions.FileLastWrittenMode = options.FileLastWrittenMode;
+    _detail::FileClientUploadRangeFromUrlFileOptions protocolLayerOptions;
+    protocolLayerOptions.XMsLeaseId = options.AccessConditions.LeaseId;
+    protocolLayerOptions.XMsFileLastWriteTime
+        = _detail::ToNullableEnum<_detail::Models::FileLastWrittenMode>(
+            options.FileLastWrittenMode);
     if (options.TransactionalContentHash.HasValue())
     {
       AZURE_ASSERT_MSG(
           options.TransactionalContentHash.Value().Algorithm == HashAlgorithm::Crc64,
           "This operation only supports CRC64 content hash.");
-      protocolLayerOptions.SourceContentCrc64 = options.TransactionalContentHash.Value().Value;
+      protocolLayerOptions.XMsSourceContentCrc64 = options.TransactionalContentHash.Value().Value;
     }
     if (options.SourceAccessCondition.IfMatchContentHash.HasValue())
     {
@@ -1752,7 +1938,7 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
           options.SourceAccessCondition.IfMatchContentHash.Value().Algorithm
               == HashAlgorithm::Crc64,
           "This operation only supports CRC64 Source-If-Match condition.");
-      protocolLayerOptions.SourceIfMatchCrc64
+      protocolLayerOptions.XMsSourceIfMatchCrc64
           = options.SourceAccessCondition.IfMatchContentHash.Value().Value;
     }
     if (options.SourceAccessCondition.IfNoneMatchContentHash.HasValue())
@@ -1761,21 +1947,39 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
           options.SourceAccessCondition.IfNoneMatchContentHash.Value().Algorithm
               == HashAlgorithm::Crc64,
           "This operation only supports CRC64 Source-If-None-Match condition.");
-      protocolLayerOptions.SourceIfNoneMatchCrc64
+      protocolLayerOptions.XMsSourceIfNoneMatchCrc64
           = options.SourceAccessCondition.IfNoneMatchContentHash.Value().Value;
     }
-    protocolLayerOptions.SourceRange = std::string("bytes=") + std::to_string(sourceRange.Offset)
+    protocolLayerOptions.XMsSourceRange = std::string("bytes=") + std::to_string(sourceRange.Offset)
         + std::string("-") + std::to_string(sourceRange.Offset + sourceRange.Length.Value() - 1);
-    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
-    protocolLayerOptions.AllowSourceTrailingDot = m_clientConfiguration.AllowSourceTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
+    protocolLayerOptions.XMsAllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.XMsSourceAllowTrailingDot = m_clientConfiguration.AllowSourceTrailingDot;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
     if (!options.SourceAuthorization.empty())
     {
-      protocolLayerOptions.CopySourceAuthorization = options.SourceAuthorization;
+      protocolLayerOptions.XMsCopySourceAuthorization = options.SourceAuthorization;
     }
 
-    return _detail::FileClient::UploadRangeFromUri(
-        *m_pipeline, m_shareFileUrl, protocolLayerOptions, context);
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareFileUrl, m_pipeline)
+          .UploadRangeFromUrlFile(
+              range,
+              sourceUri,
+              _detail::Models::FileRangeWriteFromUrlType::Update,
+              0,
+              protocolLayerOptions,
+              context);
+    });
+    Models::UploadFileRangeFromUriResult ret;
+    ret.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+    ret.LastModified = response.Value.LastModified.ValueOr(DateTime());
+    ret.TransactionalContentHash
+        = _detail::DecodeContentHash(response.Value.ContentCrc64, HashAlgorithm::Crc64);
+    ret.IsServerEncrypted = response.Value.RequestServerEncrypted.ValueOr(false);
+    return Azure::Response<Models::UploadFileRangeFromUriResult>(
+        std::move(ret), std::move(response.RawResponse));
   }
 
   Azure::Response<Models::CreateFileSymbolicLinkResult> ShareFileClient::CreateSymbolicLink(
@@ -1784,38 +1988,52 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const Azure::Core::Context& context) const
   {
     _detail::AssertPathAddressed(m_fileId, "CreateSymbolicLink");
-    _detail::FileClient::CreateFileSymbolicLinkOptions protocolLayerOptions;
-    protocolLayerOptions.LinkText = linkText;
+    _detail::FileClientCreateSymbolicLinkFileOptions protocolLayerOptions;
     if (options.CreatedOn.HasValue())
     {
-      protocolLayerOptions.FileCreationTime = options.CreatedOn.Value().ToString(
+      protocolLayerOptions.XMsFileCreationTime = options.CreatedOn.Value().ToString(
           Azure::DateTime::DateFormat::Rfc3339, DateTime::TimeFractionFormat::AllDigits);
     }
 
     if (options.LastWrittenOn.HasValue())
     {
-      protocolLayerOptions.FileLastWriteTime = options.LastWrittenOn.Value().ToString(
+      protocolLayerOptions.XMsFileLastWriteTime = options.LastWrittenOn.Value().ToString(
           Azure::DateTime::DateFormat::Rfc3339, DateTime::TimeFractionFormat::AllDigits);
     }
 
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    protocolLayerOptions.Owner = options.Owner;
-    protocolLayerOptions.Group = options.Group;
-    protocolLayerOptions.Metadata
-        = std::map<std::string, std::string>(options.Metadata.begin(), options.Metadata.end());
-    protocolLayerOptions.LeaseId = options.AccessConditions.LeaseId;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    protocolLayerOptions.XMsOwner = options.Owner;
+    protocolLayerOptions.XMsGroup = options.Group;
+    protocolLayerOptions.Metadata = _detail::ToGeneratedMetadata(options.Metadata);
+    protocolLayerOptions.XMsLeaseId = options.AccessConditions.LeaseId;
 
-    auto response = _detail::FileClient::CreateSymbolicLink(
-        *m_pipeline, m_shareFileUrl, protocolLayerOptions, context);
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareFileUrl, m_pipeline)
+          .CreateSymbolicLinkFile(linkText, protocolLayerOptions, context);
+    });
 
     Models::CreateFileSymbolicLinkResult ret;
-    ret.ETag = std::move(response.Value.ETag);
-    ret.SmbProperties = std::move(response.Value.SmbProperties);
-    ret.LastModified = std::move(response.Value.LastModified);
-    ret.PosixProperties.FileMode = Models::NfsFileMode::ParseOctalFileMode(response.Value.FileMode);
+    ret.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+    ret.SmbProperties = _detail::ToPublicSmbProperties(
+        {},
+        {},
+        std::move(response.Value.FileCreationTime),
+        std::move(response.Value.FileLastWriteTime),
+        std::move(response.Value.FileChangeTime),
+        std::move(response.Value.FileId),
+        std::move(response.Value.FileParentId));
+    ret.LastModified = response.Value.LastModified.ValueOr(DateTime());
+    if (response.Value.FileMode.HasValue())
+    {
+      ret.PosixProperties.FileMode
+          = Models::NfsFileMode::ParseOctalFileMode(response.Value.FileMode.Value());
+    }
     ret.PosixProperties.Owner = std::move(response.Value.Owner);
     ret.PosixProperties.Group = std::move(response.Value.Group);
-    ret.PosixProperties.NfsFileType = std::move(response.Value.NfsFileType);
+    ret.PosixProperties.NfsFileType
+        = _detail::ToNullableEnum<Models::NfsFileType>(response.Value.NfsFileType);
     return Azure::Response<Models::CreateFileSymbolicLinkResult>(
         std::move(ret), std::move(response.RawResponse));
   }
@@ -1826,14 +2044,18 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
   {
     _detail::AssertPathAddressed(m_fileId, "GetSymbolicLink");
     (void)options;
-    _detail::FileClient::GetFileSymbolicLinkOptions protocolLayerOptions;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    auto response = _detail::FileClient::GetSymbolicLink(
-        *m_pipeline, m_shareFileUrl, protocolLayerOptions, context);
+    _detail::FileClientGetSymbolicLinkFileOptions protocolLayerOptions;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareFileUrl, m_pipeline)
+          .GetSymbolicLinkFile(protocolLayerOptions, context);
+    });
 
     Models::GetFileSymbolicLinkResult ret;
-    ret.ETag = std::move(response.Value.ETag);
-    ret.LastModified = std::move(response.Value.LastModified);
+    ret.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+    ret.LastModified = response.Value.LastModified.ValueOr(DateTime());
     ret.LinkText = std::move(response.Value.LinkText);
     return Azure::Response<Models::GetFileSymbolicLinkResult>(
         std::move(ret), std::move(response.RawResponse));
@@ -1845,22 +2067,37 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const Azure::Core::Context& context) const
   {
     _detail::AssertPathAddressed(m_fileId, "CreateHardLink");
-    _detail::FileClient::CreateFileHardLinkOptions protocolLayerOptions;
-    protocolLayerOptions.TargetFile = targetFile;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    protocolLayerOptions.LeaseId = options.AccessConditions.LeaseId;
+    _detail::FileClientCreateHardLinkFileOptions protocolLayerOptions;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    protocolLayerOptions.XMsLeaseId = options.AccessConditions.LeaseId;
 
-    auto response = _detail::FileClient::CreateHardLink(
-        *m_pipeline, m_shareFileUrl, protocolLayerOptions, context);
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareFileUrl, m_pipeline)
+          .CreateHardLinkFile(targetFile, protocolLayerOptions, context);
+    });
 
     Models::CreateFileHardLinkResult ret;
-    ret.ETag = std::move(response.Value.ETag);
-    ret.SmbProperties = std::move(response.Value.SmbProperties);
-    ret.LastModified = std::move(response.Value.LastModified);
-    ret.PosixProperties.FileMode = Models::NfsFileMode::ParseOctalFileMode(response.Value.FileMode);
+    ret.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+    ret.SmbProperties = _detail::ToPublicSmbProperties(
+        {},
+        {},
+        std::move(response.Value.FileCreationTime),
+        std::move(response.Value.FileLastWriteTime),
+        std::move(response.Value.FileChangeTime),
+        std::move(response.Value.FileId),
+        std::move(response.Value.FileParentId));
+    ret.LastModified = response.Value.LastModified.ValueOr(DateTime());
+    if (response.Value.FileMode.HasValue())
+    {
+      ret.PosixProperties.FileMode
+          = Models::NfsFileMode::ParseOctalFileMode(response.Value.FileMode.Value());
+    }
     ret.PosixProperties.Owner = std::move(response.Value.Owner);
     ret.PosixProperties.Group = std::move(response.Value.Group);
-    ret.PosixProperties.NfsFileType = std::move(response.Value.NfsFileType);
+    ret.PosixProperties.NfsFileType
+        = _detail::ToNullableEnum<Models::NfsFileType>(response.Value.NfsFileType);
     ret.PosixProperties.LinkCount = response.Value.LinkCount;
     return Azure::Response<Models::CreateFileHardLinkResult>(
         std::move(ret), std::move(response.RawResponse));
@@ -1875,48 +2112,74 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       throw std::logic_error("GetFileLinks requires a file ID-addressed client.");
     }
 
-    _detail::FileClient::GetFileFileLinksOptions protocolLayerOptions;
-    protocolLayerOptions.LeaseId = options.AccessConditions.LeaseId;
-    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    auto response = _detail::FileClient::GetFileLinks(
-        *m_pipeline, m_shareFileUrl, protocolLayerOptions, context);
+    _detail::FileClientGetHardLinksFileOptions protocolLayerOptions;
+    protocolLayerOptions.XMsLeaseId = options.AccessConditions.LeaseId;
+    protocolLayerOptions.XMsAllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_shareFileUrl, m_pipeline)
+          .GetHardLinksFile(protocolLayerOptions, context);
+    });
 
     Models::GetFileLinksResult result;
     auto& properties = result.Properties;
-    properties.CopyCompletedOn = std::move(response.Value.Properties.CopyCompletedOn);
-    properties.CopyId = std::move(response.Value.Properties.CopyId);
-    properties.CopyProgress = std::move(response.Value.Properties.CopyProgress);
-    properties.CopySource = std::move(response.Value.Properties.CopySource);
-    properties.CopyStatus = std::move(response.Value.Properties.CopyStatus);
-    properties.CopyStatusDescription = std::move(response.Value.Properties.CopyStatusDescription);
-    properties.ETag = std::move(response.Value.Properties.ETag);
-    properties.FileSize = response.Value.Properties.FileSize;
-    properties.LastModified = std::move(response.Value.Properties.LastModified);
-    properties.SmbProperties = std::move(response.Value.Properties.SmbProperties);
-    properties.HttpHeaders = std::move(response.Value.Properties.HttpHeaders);
-    properties.Metadata = std::move(response.Value.Properties.Metadata);
-    properties.IsServerEncrypted = response.Value.Properties.IsServerEncrypted;
-    properties.LeaseDuration = std::move(response.Value.Properties.LeaseDuration);
-    properties.LeaseState = std::move(response.Value.Properties.LeaseState);
-    properties.LeaseStatus = std::move(response.Value.Properties.LeaseStatus);
-    properties.FileName = std::move(response.Value.Properties.FileName);
-    properties.PosixProperties.Owner = std::move(response.Value.Properties.Owner);
-    properties.PosixProperties.Group = std::move(response.Value.Properties.Group);
-    properties.PosixProperties.LinkCount = std::move(response.Value.Properties.LinkCount);
-    properties.PosixProperties.NfsFileType = std::move(response.Value.Properties.NfsFileType);
-    if (response.Value.Properties.FileMode.HasValue())
+    properties.CopyCompletedOn = std::move(response.Value.CopyCompletionTime);
+    properties.CopyId = std::move(response.Value.CopyId);
+    properties.CopyProgress = std::move(response.Value.CopyProgress);
+    properties.CopySource = std::move(response.Value.CopySource);
+    properties.CopyStatus = _detail::ToNullableEnum<Models::CopyStatus>(response.Value.CopyStatus);
+    properties.CopyStatusDescription = std::move(response.Value.CopyStatusDescription);
+    properties.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+    properties.FileSize = response.Value.FileContentLength;
+    properties.LastModified = response.Value.LastModified.ValueOr(DateTime());
+    properties.SmbProperties = _detail::ToPublicSmbProperties(
+        std::move(response.Value.FilePermissionKey),
+        std::move(response.Value.FileAttributes),
+        std::move(response.Value.FileCreationTime),
+        std::move(response.Value.FileLastWriteTime),
+        std::move(response.Value.FileChangeTime),
+        std::move(response.Value.FileId),
+        std::move(response.Value.FileParentId));
+    properties.HttpHeaders.ContentType = response.Value.FileContentType.ValueOr(std::string());
+    properties.HttpHeaders.ContentEncoding
+        = response.Value.FileContentEncoding.ValueOr(std::string());
+    properties.HttpHeaders.CacheControl = response.Value.FileCacheControl.ValueOr(std::string());
+    properties.HttpHeaders.ContentDisposition
+        = response.Value.FileContentDisposition.ValueOr(std::string());
+    properties.HttpHeaders.ContentLanguage
+        = response.Value.FileContentLanguage.ValueOr(std::string());
+    properties.HttpHeaders.ContentHash
+        = _detail::DecodeContentHash(response.Value.FileContentMd5, HashAlgorithm::Md5);
+    if (response.Value.Metadata.HasValue())
+    {
+      properties.Metadata = std::move(response.Value.Metadata.Value());
+    }
+    properties.IsServerEncrypted = response.Value.ServerEncrypted.ValueOr(false);
+    properties.LeaseDuration = _detail::ToNullableEnumFromString<Models::LeaseDurationType>(
+        response.Value.LeaseDuration);
+    properties.LeaseState
+        = _detail::ToNullableEnumFromString<Models::LeaseState>(response.Value.LeaseState);
+    properties.LeaseStatus
+        = _detail::ToNullableEnumFromString<Models::LeaseStatus>(response.Value.LeaseStatus);
+    properties.FileName = std::move(response.Value.FileName);
+    properties.PosixProperties.Owner = std::move(response.Value.Owner);
+    properties.PosixProperties.Group = std::move(response.Value.Group);
+    properties.PosixProperties.LinkCount = response.Value.LinkCount;
+    properties.PosixProperties.NfsFileType
+        = _detail::ToNullableEnum<Models::NfsFileType>(response.Value.NfsFileType);
+    if (response.Value.FileMode.HasValue())
     {
       properties.PosixProperties.FileMode
-          = Models::NfsFileMode::ParseOctalFileMode(response.Value.Properties.FileMode.Value());
+          = Models::NfsFileMode::ParseOctalFileMode(response.Value.FileMode.Value());
     }
 
     result.Links.reserve(response.Value.HardLinks.size());
     for (auto& hardLink : response.Value.HardLinks)
     {
       Models::FileLink link;
-      link.Name = hardLink.FileName.Encoded ? Core::Url::Decode(hardLink.FileName.Content)
-                                            : std::move(hardLink.FileName.Content);
+      link.Name = _detail::DecodeStringEncoded(std::move(hardLink.FileName));
       link.ParentId = std::move(hardLink.ParentId);
       result.Links.emplace_back(std::move(link));
     }

@@ -5,6 +5,7 @@
 
 #include "azure/storage/files/shares/share_client.hpp"
 #include "private/package_version.hpp"
+#include "private/share_model_conversions.hpp"
 
 #include <azure/core/credentials/credentials.hpp>
 #include <azure/core/http/policies/policy.hpp>
@@ -121,25 +122,37 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const ListSharesOptions& options,
       const Azure::Core::Context& context) const
   {
-    auto protocolLayerOptions = _detail::ServiceClient::ListServiceSharesSegmentOptions();
-    protocolLayerOptions.Include = options.ListSharesIncludeFlags;
+    _detail::FileClientListSharesSegmentServiceOptions protocolLayerOptions;
+    protocolLayerOptions.Include
+        = _detail::ToGeneratedListSharesInclude(options.ListSharesIncludeFlags);
     protocolLayerOptions.Marker = options.ContinuationToken;
-    protocolLayerOptions.MaxResults = options.PageSizeHint;
+    protocolLayerOptions.Maxresults = options.PageSizeHint;
     protocolLayerOptions.Prefix = options.Prefix;
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    auto response = _detail::ServiceClient::ListSharesSegment(
-        *m_pipeline, m_serviceUrl, protocolLayerOptions, context);
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_serviceUrl, m_pipeline)
+          .ListSharesSegmentService(protocolLayerOptions, context);
+    });
 
     ListSharesPagedResponse pagedResponse;
     pagedResponse.ServiceEndpoint = std::move(response.Value.ServiceEndpoint);
     pagedResponse.Prefix = response.Value.Prefix.ValueOr(std::string());
-    pagedResponse.Shares = std::move(response.Value.ShareItems);
+    if (response.Value.ShareItems.HasValue())
+    {
+      pagedResponse.Shares.reserve(response.Value.ShareItems.Value().size());
+      for (auto& share : response.Value.ShareItems.Value())
+      {
+        pagedResponse.Shares.emplace_back(_detail::ToPublic(std::move(share)));
+      }
+    }
     pagedResponse.m_shareServiceClient = std::make_shared<ShareServiceClient>(*this);
     pagedResponse.m_operationOptions = options;
     pagedResponse.CurrentPageToken = options.ContinuationToken.ValueOr(std::string());
     if (!response.Value.NextMarker.empty())
     {
-      pagedResponse.NextPageToken = response.Value.NextMarker;
+      pagedResponse.NextPageToken = std::move(response.Value.NextMarker);
     }
     pagedResponse.RawResponse = std::move(response.RawResponse);
 
@@ -152,11 +165,17 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const Azure::Core::Context& context) const
   {
     (void)options;
-    auto protocolLayerOptions = _detail::ServiceClient::SetServicePropertiesOptions();
-    protocolLayerOptions.ShareServiceProperties = std::move(properties);
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    return _detail::ServiceClient::SetProperties(
-        *m_pipeline, m_serviceUrl, protocolLayerOptions, context);
+    _detail::FileClientSetPropertiesServiceOptions protocolLayerOptions;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    auto body = _detail::ToGenerated(std::move(properties));
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_serviceUrl, m_pipeline)
+          .SetPropertiesService(body, protocolLayerOptions, context);
+    });
+    return Azure::Response<Models::SetServicePropertiesResult>(
+        Models::SetServicePropertiesResult{}, std::move(response.RawResponse));
   }
 
   Azure::Response<Models::ShareServiceProperties> ShareServiceClient::GetProperties(
@@ -164,17 +183,16 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const Azure::Core::Context& context) const
   {
     (void)options;
-    auto protocolLayerOptions = _detail::ServiceClient::GetServicePropertiesOptions();
-    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
-    auto result = _detail::ServiceClient::GetProperties(
-        *m_pipeline, m_serviceUrl, protocolLayerOptions, context);
-    Models::ShareServiceProperties ret;
-    ret.Cors = std::move(result.Value.Cors);
-    ret.HourMetrics = std::move(result.Value.HourMetrics);
-    ret.MinuteMetrics = std::move(result.Value.MinuteMetrics);
-    ret.Protocol = std::move(result.Value.Protocol);
+    _detail::FileClientGetPropertiesServiceOptions protocolLayerOptions;
+    protocolLayerOptions.XMsFileRequestIntent
+        = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+            m_clientConfiguration.ShareTokenIntent);
+    auto result = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_serviceUrl, m_pipeline)
+          .GetPropertiesService(protocolLayerOptions, context);
+    });
     return Azure::Response<Models::ShareServiceProperties>(
-        std::move(ret), std::move(result.RawResponse));
+        _detail::ToPublic(std::move(result.Value)), std::move(result.RawResponse));
   }
 
   Azure::Response<Models::UserDelegationKey> ShareServiceClient::GetUserDelegationKey(
@@ -182,14 +200,18 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const GetUserDelegationKeyOptions& options,
       const Azure::Core::Context& context) const
   {
-    _detail::ServiceClient::GetServiceUserDelegationKeyOptions protocolLayerOptions;
-    protocolLayerOptions.KeyInfo.Start = options.StartsOn.ToString(
+    _detail::Models::KeyInfo keyInfo;
+    keyInfo.Start = options.StartsOn.ToString(
         Azure::DateTime::DateFormat::Rfc3339, Azure::DateTime::TimeFractionFormat::Truncate);
-    protocolLayerOptions.KeyInfo.Expiry = expiresOn.ToString(
+    keyInfo.Expiry = expiresOn.ToString(
         Azure::DateTime::DateFormat::Rfc3339, Azure::DateTime::TimeFractionFormat::Truncate);
-    protocolLayerOptions.KeyInfo.DelegatedUserTid = options.DelegatedUserTid;
-    return _detail::ServiceClient::GetUserDelegationKey(
-        *m_pipeline, m_serviceUrl, protocolLayerOptions, context);
+    keyInfo.DelegatedUserTid = options.DelegatedUserTid;
+    auto response = _internal::InvokeStorageProtocol([&] {
+      return _detail::FileClient(m_serviceUrl, m_pipeline)
+          .GetUserDelegationKeyService(keyInfo, {}, context);
+    });
+    return Azure::Response<Models::UserDelegationKey>(
+        _detail::ToPublic(std::move(response.Value)), std::move(response.RawResponse));
   }
 
 }}}} // namespace Azure::Storage::Files::Shares

@@ -9,7 +9,6 @@
 #pragma once
 
 #include "azure/storage/files/shares/dll_import_export.hpp"
-#include "azure/storage/files/shares/rest_client.hpp"
 #include "azure/storage/files/shares/rtti.hpp"
 #include "azure/storage/files/shares/share_client.hpp"
 #include "azure/storage/files/shares/share_constants.hpp"
