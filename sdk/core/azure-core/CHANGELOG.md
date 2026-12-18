@@ -26,6 +26,13 @@
 
 - Added the ability to consume version 1.1.1n of OpenSSL.
 - Added support for Identity token caching, and for configuring token refresh offset in `BearerTokenAuthenticationPolicy`.
+- [[#7623]](https://github.com/Azure/azure-sdk-for-cpp/pull/7623) Fix SecureString handling in proxy test. (A community contribution, courtesy of _[mohamed-zaki-coding](https://github.com/mohamed-zaki-coding)_)
+
+### Acknowledgments
+
+Thank you to our developer community members who helped to make Azure Core better with their contributions to this release:
+
+- Mohamed Zaki _([GitHub](https://github.com/mohamed-zaki-coding))_
 
 ## 1.8.0-beta.1 (2022-10-06)
 
