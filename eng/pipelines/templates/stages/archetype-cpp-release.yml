@@ -21,6 +21,7 @@ stages:
 
         variables:
           - template: /eng/pipelines/templates/variables/image.yml
+          - template: /eng/common/pipelines/templates/variables/api-review-break-glass.yml
 
         jobs:
           - deployment: ReleaseGate
@@ -64,10 +65,23 @@ stages:
               - template: /eng/common/pipelines/templates/steps/install-azsdk-cli.yml
                 parameters:
                   SourceRootPath: $(Build.SourcesDirectory)
+              # Get-PackageApprovalStatus.ps1 ignores failures for packages whose ReleaseStatus is "Unreleased".
+              # Paths such as the partner feed publish without changelog validation, so drop ReleaseStatus to
+              # make every approval failure block the release.
+              - pwsh: |
+                  $ErrorActionPreference = 'Stop'
+                  $packageInfo = Get-Content -LiteralPath $env:PACKAGE_INFO_FILE -Raw | ConvertFrom-Json
+                  $packageInfo.PSObject.Properties.Remove('ReleaseStatus')
+                  New-Item -ItemType Directory -Path (Split-Path -Parent $env:APPROVAL_PACKAGE_INFO_FILE) -Force | Out-Null
+                  $packageInfo | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $env:APPROVAL_PACKAGE_INFO_FILE
+                displayName: Prepare package approval input
+                env:
+                  PACKAGE_INFO_FILE: $(Pipeline.Workspace)/packages/PackageInfo/${{ artifact.Name }}.json
+                  APPROVAL_PACKAGE_INFO_FILE: $(Agent.TempDirectory)/PackageApproval/${{ artifact.Name }}.json
               - template: /eng/common/pipelines/templates/steps/get-package-approval-status.yml
                 parameters:
                   PackageInfoFiles:
-                    - $(Pipeline.Workspace)/packages/PackageInfo/${{ artifact.Name }}.json
+                    - $(Agent.TempDirectory)/PackageApproval/${{ artifact.Name }}.json
                   SourceRootPath: $(Build.SourcesDirectory)
 
           - job: TagRepository
