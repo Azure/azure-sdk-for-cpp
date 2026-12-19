@@ -89,8 +89,11 @@ jobs:
         image: $(WINDOWSVMIMAGE)
         os: windows
       variables:
-        VCPKG_DEFAULT_TRIPLET: 'x64-windows-static'
-        Package.EnableSBOMSigning: true
+        - template: /eng/common/pipelines/templates/variables/api-review-break-glass.yml
+        - name: VCPKG_DEFAULT_TRIPLET
+          value: 'x64-windows-static'
+        - name: Package.EnableSBOMSigning
+          value: true
       steps:
         - template: /eng/common/pipelines/templates/steps/create-authenticated-npmrc.yml
         - template: /eng/common/pipelines/templates/steps/set-default-branch.yml
@@ -350,7 +353,8 @@ jobs:
             ArtifactName: PackageInfo
 
         - ${{ if not(parameters.PublishToVcpkgPartnerFeed) }}:
-          - template: /eng/common/pipelines/templates/steps/create-apireview.yml
+          # Release approval is checked by the API Review Hub gate in the release stage.
+          - template: /eng/common/pipelines/templates/steps/create-apiview-revision.yml
             parameters:
               ArtifactPath: $(Build.ArtifactStagingDirectory)/packages
               Artifacts: ${{ parameters.Artifacts }}
