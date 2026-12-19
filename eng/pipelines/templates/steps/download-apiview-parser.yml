@@ -1,3 +1,5 @@
+# cSpell:ignore parseazuresdkcpp
+
 parameters:
   - name: OutputDirectory
     type: string

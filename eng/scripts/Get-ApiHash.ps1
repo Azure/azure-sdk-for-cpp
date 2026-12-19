@@ -30,8 +30,14 @@ Set-StrictMode -Version 3
 $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $Path).Path)
 
 # Latin-1 maps every byte to one char and back, so line endings are normalized without re-encoding content.
-$latin1 = [System.Text.Encoding]::Latin1
+$latin1 = [System.Text.Encoding]::GetEncoding(28591)
 $normalized = $latin1.GetBytes(($latin1.GetString($bytes) -replace "`r`n?", "`n"))
 
-$hash = [System.Security.Cryptography.SHA256]::HashData($normalized)
-return [System.Convert]::ToHexString($hash).ToLowerInvariant()
+$sha256 = [System.Security.Cryptography.SHA256]::Create()
+try {
+    $hash = $sha256.ComputeHash($normalized)
+}
+finally {
+    $sha256.Dispose()
+}
+return [System.BitConverter]::ToString($hash).Replace('-', '').ToLowerInvariant()

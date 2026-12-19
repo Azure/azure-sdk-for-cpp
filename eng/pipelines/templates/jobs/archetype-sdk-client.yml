@@ -1,5 +1,5 @@
 # cSpell:ignore vsts
-# cSpell:ignore parseazuresdkcpp sbom
+# cSpell:ignore sbom
 
 parameters:
   - name: Artifacts
