@@ -185,6 +185,32 @@ jobs:
             workingDirectory: $(Pipeline.Workspace)
           displayName: Dump Package properties
 
+        # API Review Hub approval checks in the release stage read ApiHash from these package-info files.
+        - pwsh: |
+            $ErrorActionPreference = 'Stop'
+            foreach ($artifact in ($env:ARTIFACTS | ConvertFrom-Json)) {
+              $outputDirectory = Join-Path $env:AGENT_TEMPDIRECTORY 'apireview' $artifact.Name
+              ./eng/scripts/Export-API.ps1 `
+                -PackageName $artifact.Name `
+                -OutputDir $outputDirectory `
+                -ParserPath $env:PARSER_PATH `
+                -ParserVersion $env:PARSER_VERSION
+              $apiHash = ./eng/scripts/Get-ApiHash.ps1 -Path (Join-Path $outputDirectory 'api.md')
+
+              $packageInfoPath = Join-Path $env:PACKAGE_INFO_DIRECTORY "$($artifact.Name).json"
+              $packageInfo = Get-Content -LiteralPath $packageInfoPath -Raw | ConvertFrom-Json
+              $packageInfo | Add-Member -NotePropertyName ApiHash -NotePropertyValue $apiHash -Force
+              $packageInfo | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $packageInfoPath
+              Write-Host "Set ApiHash for $($artifact.Name) to $apiHash"
+            }
+          displayName: Add API hash to package properties
+          workingDirectory: $(Build.SourcesDirectory)
+          env:
+            ARTIFACTS: ${{ convertToJson(parameters.Artifacts) }}
+            PARSER_PATH: $(System.DefaultWorkingDirectory)/parser/ParseAzureSdkCpp.exe
+            PARSER_VERSION: $(ApiViewParserVersion)
+            PACKAGE_INFO_DIRECTORY: $(Build.ArtifactStagingDirectory)/packages/PackageInfo
+
         # Generate package spec JSON files for tagging the repo
         - ${{ each artifact in parameters.Artifacts }}:
             - pwsh: >-

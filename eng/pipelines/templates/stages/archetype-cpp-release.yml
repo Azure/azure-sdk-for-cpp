@@ -42,11 +42,40 @@ stages:
                   steps:
                     - pwsh: Write-Host 'Release gate succeeded. Dependent jobs will run.'
 
-          - job: TagRepository
-            displayName: "Create release tag"
-            condition: and(ne(variables['Skip.TagRepository'], 'true'), ne(variables['PublishToVcpkgPartnerFeed'], 'true'))
+          # Every publishing job must depend on this job and require it to succeed.
+          - job: CheckPackageApproval
+            displayName: "Check API Review Hub approval"
             dependsOn:
               - ReleaseGate
+
+            pool:
+              name: $(WINDOWSPOOL)
+              image: $(WINDOWSVMIMAGE)
+              os: windows
+
+            templateContext:
+              inputs:
+                - input: pipelineArtifact
+                  artifactName: packages
+                  targetPath: $(Pipeline.Workspace)/packages
+
+            steps:
+              - checkout: self
+              - template: /eng/common/pipelines/templates/steps/install-azsdk-cli.yml
+                parameters:
+                  SourceRootPath: $(Build.SourcesDirectory)
+              - template: /eng/common/pipelines/templates/steps/get-package-approval-status.yml
+                parameters:
+                  PackageInfoFiles:
+                    - $(Pipeline.Workspace)/packages/PackageInfo/${{ artifact.Name }}.json
+                  SourceRootPath: $(Build.SourcesDirectory)
+
+          - job: TagRepository
+            displayName: "Create release tag"
+            condition: and(succeeded(), ne(variables['Skip.TagRepository'], 'true'), ne(variables['PublishToVcpkgPartnerFeed'], 'true'))
+            dependsOn:
+              - ReleaseGate
+              - CheckPackageApproval
 
             pool:
               name: $(WINDOWSPOOL)
@@ -94,6 +123,34 @@ stages:
                   PackageName: ${{artifact.name}}
                   SourceRootPath: $(Build.SourcesDirectory)
 
+          # Records the release in API Review Hub once the release tag and GitHub release exist.
+          - job: MarkPackageReleased
+            displayName: "Mark package released in API Review Hub"
+            dependsOn:
+              - TagRepository
+
+            pool:
+              name: $(WINDOWSPOOL)
+              image: $(WINDOWSVMIMAGE)
+              os: windows
+
+            templateContext:
+              inputs:
+                - input: pipelineArtifact
+                  artifactName: packages
+                  targetPath: $(Pipeline.Workspace)/packages
+
+            steps:
+              - checkout: self
+              - template: /eng/common/pipelines/templates/steps/install-azsdk-cli.yml
+                parameters:
+                  SourceRootPath: $(Build.SourcesDirectory)
+              - template: /eng/common/pipelines/templates/steps/mark-package-released.yml
+                parameters:
+                  PackageInfoFiles:
+                    - $(Pipeline.Workspace)/packages/PackageInfo/${{ artifact.Name }}.json
+                  SourceRootPath: $(Build.SourcesDirectory)
+
           - ${{if ne(artifact.skipPublishDocGithubIo, 'true')}}:
             - job: PublishDocs
               displayName: Publish Docs to GitHub pages
@@ -102,6 +159,7 @@ stages:
               dependsOn:
                 - TagRepository
                 - ReleaseGate
+                - CheckPackageApproval
 
               pool:
                 name: $(WINDOWSPOOL)
@@ -170,6 +228,7 @@ stages:
               dependsOn:
                 - TagRepository
                 - ReleaseGate
+                - CheckPackageApproval
               pool:
                 name: $(WINDOWSPOOL)
                 image: $(WINDOWSVMIMAGE)
@@ -317,6 +376,7 @@ stages:
               condition: and(succeeded(), eq(variables['PublishToVcpkgPartnerFeed'], 'true'))
               dependsOn:
                 - ReleaseGate
+                - CheckPackageApproval
               pool:
                 name: $(WINDOWSPOOL)
                 image: $(WINDOWSVMIMAGE)
@@ -383,7 +443,9 @@ stages:
             - job: UpdatePackageVersion
               displayName: "Update Package Version"
               condition: and(succeeded(), ne(variables['Skip.UpdatePackageVersion'], 'true'))
-              dependsOn: ReleaseGate
+              dependsOn:
+                - ReleaseGate
+                - CheckPackageApproval
 
               pool:
                 name: $(WINDOWSPOOL)
