@@ -31,6 +31,11 @@ Root of the repository checkout containing the package. Defaults to this script'
 .PARAMETER ParserVersion
 Optional version of the parser, recorded as parserVersion in api.metadata.yml.
 
+.PARAMETER FallbackSettingsDirectory
+Directory containing <PackageName>.json copies of ApiViewSettings.json. Used when the package's
+inc/ApiViewSettings.json does not exist, such as in release tags created before those files were added.
+Defaults to the ApiViewSettings directory next to this script.
+
 .EXAMPLE
 ./eng/scripts/Export-API.ps1 -PackageName azure-core -OutputDir ./out/azure-core -ParserPath ./parser/ParseAzureSdkCpp.exe
 #>
@@ -49,7 +54,9 @@ param(
 
     [string] $RepoRoot = (Join-Path $PSScriptRoot '..' '..'),
 
-    [string] $ParserVersion
+    [string] $ParserVersion,
+
+    [string] $FallbackSettingsDirectory = (Join-Path $PSScriptRoot 'ApiViewSettings')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -74,10 +81,10 @@ $RenderedTokenKinds = @(
 function Get-PackageDirectory([string] $Root, [string] $Name) {
     $candidates = @(Get-ChildItem -Path (Join-Path $Root 'sdk') -Directory |
         ForEach-Object { Join-Path $_.FullName $Name } |
-        Where-Object { Test-Path -LiteralPath (Join-Path $_ 'inc' 'ApiViewSettings.json') -PathType Leaf })
+        Where-Object { Test-Path -LiteralPath (Join-Path $_ 'inc') -PathType Container })
 
     if ($candidates.Count -eq 0) {
-        throw "Package '$Name' with inc/ApiViewSettings.json was not found under $(Join-Path $Root 'sdk')."
+        throw "Package '$Name' with an inc directory was not found under $(Join-Path $Root 'sdk')."
     }
     if ($candidates.Count -gt 1) {
         throw "Package '$Name' was found in multiple locations: $($candidates -join ', ')."
@@ -165,10 +172,25 @@ $OutputDir = (Resolve-Path -LiteralPath $OutputDir).Path
 
 $tokenDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ([System.IO.Path]::GetRandomFileName())
 New-Item -ItemType Directory -Path $tokenDirectory -Force | Out-Null
+$includeDirectory = Join-Path $packageDirectory 'inc'
+$settingsPath = Join-Path $includeDirectory 'ApiViewSettings.json'
+$fallbackSettingsPath = $null
+if (!(Test-Path -LiteralPath $settingsPath -PathType Leaf)) {
+    $fallbackSettingsPath = Join-Path $FallbackSettingsDirectory "$PackageName.json"
+    if (!(Test-Path -LiteralPath $fallbackSettingsPath -PathType Leaf)) {
+        throw "$packageRelativePath/inc/ApiViewSettings.json does not exist and no fallback settings were found at $fallbackSettingsPath."
+    }
+    Write-Host "Using fallback settings $fallbackSettingsPath for $packageRelativePath"
+}
 try {
+    # The parser reads its settings from the input directory, so place the fallback there for the duration of the parse.
+    if ($fallbackSettingsPath) {
+        Copy-Item -LiteralPath $fallbackSettingsPath -Destination $settingsPath
+    }
+
     $tokenFile = Join-Path $tokenDirectory "${PackageName}_cpp.json"
     Write-Host "Parsing $packageRelativePath/inc"
-    & $ParserPath -o $tokenFile (Join-Path $packageDirectory 'inc')
+    & $ParserPath -o $tokenFile $includeDirectory
     if ($LASTEXITCODE -ne 0) {
         throw "ParseAzureSdkCpp failed for $PackageName with exit code $LASTEXITCODE."
     }
@@ -180,6 +202,9 @@ try {
     $apiLines = ConvertTo-ApiLines @($tokenJson.Tokens)
 }
 finally {
+    if ($fallbackSettingsPath) {
+        Remove-Item -LiteralPath $settingsPath -Force -ErrorAction SilentlyContinue
+    }
     Remove-Item -LiteralPath $tokenDirectory -Recurse -Force -ErrorAction SilentlyContinue
 }
 

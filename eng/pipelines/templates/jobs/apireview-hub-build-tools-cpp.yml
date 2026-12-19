@@ -47,6 +47,24 @@ jobs:
                 -LiteralPath ([System.IO.Path]::Combine($env:BIN_OUTPUT_DIRECTORY, 'ParseAzureSdkCpp.version')) `
                 -Value $env:PARSER_VERSION `
                 -NoNewline
+
+              # Release tags created before ApiViewSettings.json was added need these fallbacks. Only eng/ is checked
+              # out, so read the files from the commit.
+              $settingsDir = [System.IO.Path]::Combine($env:BIN_OUTPUT_DIRECTORY, 'ApiViewSettings')
+              New-Item -ItemType Directory -Path $settingsDir -Force | Out-Null
+              $settingsFiles = @(git -C $env:SOURCE_DIRECTORY ls-tree -r --name-only HEAD -- sdk |
+                Where-Object { $_ -match '^sdk/[^/]+/[^/]+/inc/ApiViewSettings\.json$' })
+              if ($LASTEXITCODE -or $settingsFiles.Count -eq 0) {
+                throw 'Unable to list ApiViewSettings.json files.'
+              }
+              foreach ($settingsFile in $settingsFiles) {
+                $packageName = $settingsFile.Split('/')[2]
+                $contents = git -C $env:SOURCE_DIRECTORY show "HEAD:$settingsFile"
+                if ($LASTEXITCODE) {
+                  throw "Unable to read $settingsFile."
+                }
+                Set-Content -LiteralPath ([System.IO.Path]::Combine($settingsDir, "$packageName.json")) -Value $contents
+              }
             workingDirectory: $(Build.SourcesDirectory)
           env:
             SOURCE_DIRECTORY: $(Build.SourcesDirectory)
