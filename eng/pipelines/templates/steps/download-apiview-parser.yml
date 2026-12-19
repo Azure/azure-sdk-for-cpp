@@ -1,0 +1,31 @@
+parameters:
+  - name: OutputDirectory
+    type: string
+  # Keep in sync for CI and API Review Hub so both compute the same API hash.
+  - name: ParserVersion
+    type: string
+    default: '20261009.3'
+  - name: IncludeSymbols
+    type: boolean
+    default: true
+
+steps:
+  - pwsh: |
+      $ErrorActionPreference = 'Stop'
+      Write-Host "Using apiview parser version $env:PARSER_VERSION"
+      $files = @('ParseAzureSdkCpp.exe')
+      if ($env:INCLUDE_SYMBOLS -eq 'true') {
+        $files += 'ParseAzureSdkCpp.pdb'
+      }
+      foreach ($file in $files) {
+        azcopy copy "https://azuresdkartifacts.blob.core.windows.net/azure-sdk-for-cpp/parseazuresdkcpp/$env:PARSER_VERSION/RelWithDebInfo/$file" (Join-Path $env:OUTPUT_DIRECTORY $file)
+        if ($LASTEXITCODE) {
+          exit $LASTEXITCODE
+        }
+      }
+      Write-Host "##vso[task.setvariable variable=ApiViewParserVersion]$env:PARSER_VERSION"
+    displayName: Download ApiView Parser.
+    env:
+      OUTPUT_DIRECTORY: ${{ parameters.OutputDirectory }}
+      PARSER_VERSION: ${{ parameters.ParserVersion }}
+      INCLUDE_SYMBOLS: ${{ parameters.IncludeSymbols }}

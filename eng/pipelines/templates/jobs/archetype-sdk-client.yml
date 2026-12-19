@@ -89,7 +89,6 @@ jobs:
         image: $(WINDOWSVMIMAGE)
         os: windows
       variables:
-        apiviewParserVersion: "20261009.3"
         VCPKG_DEFAULT_TRIPLET: 'x64-windows-static'
         Package.EnableSBOMSigning: true
       steps:
@@ -160,11 +159,9 @@ jobs:
         - pwsh: npm install -g moxygen
           displayName: Install Moxygen to generate markdown for learn.microsoft.com
 
-        - pwsh: |
-            Write-Host "Using apiview parser version ${{ variables.apiviewParserVersion }}"
-            azcopy copy "https://azuresdkartifacts.blob.core.windows.net/azure-sdk-for-cpp/parseazuresdkcpp/${{ variables.apiviewParserVersion }}/RelWithDebInfo/ParseAzureSdkCpp.exe" "$(System.DefaultWorkingDirectory)/parser/ParseAzureSdkCpp.exe"
-            azcopy copy "https://azuresdkartifacts.blob.core.windows.net/azure-sdk-for-cpp/parseazuresdkcpp/${{ variables.apiviewParserVersion }}/RelWithDebInfo/ParseAzureSdkCpp.pdb" "$(System.DefaultWorkingDirectory)/parser/ParseAzureSdkCpp.pdb"
-          displayName: Download ApiView Parser.
+        - template: /eng/pipelines/templates/steps/download-apiview-parser.yml
+          parameters:
+            OutputDirectory: $(System.DefaultWorkingDirectory)/parser
 
         - task: Powershell@2
           inputs:

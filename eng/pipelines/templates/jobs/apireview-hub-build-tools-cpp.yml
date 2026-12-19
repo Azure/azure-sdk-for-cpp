@@ -1,0 +1,54 @@
+parameters:
+  - name: languageRepoResource
+    type: string
+  - name: toolsRef
+    type: string
+  - name: languageToolsRef
+    type: string
+  # ParseAzureSdkCpp is only available for Windows.
+  - name: poolName
+    type: string
+    default: 'azsdk-pool'
+  - name: imageOverride
+    type: string
+    default: 'windows-2022'
+  - name: os
+    type: string
+    default: 'windows'
+
+jobs:
+  - template: /eng/common/pipelines/templates/jobs/apireview-hub-build-tools-base.yml
+    parameters:
+      languageRepoResource: ${{ parameters.languageRepoResource }}
+      toolsRef: ${{ parameters.toolsRef }}
+      languageToolsRef: ${{ parameters.languageToolsRef }}
+      poolName: ${{ parameters.poolName }}
+      imageOverride: ${{ parameters.imageOverride }}
+      os: ${{ parameters.os }}
+      stepList:
+        - template: /eng/pipelines/templates/steps/download-apiview-parser.yml
+          parameters:
+            OutputDirectory: $(BinOutputDirectory)
+            IncludeSymbols: false
+
+        - task: PowerShell@2
+          displayName: Stage C++ API review tooling
+          inputs:
+            pwsh: true
+            targetType: inline
+            script: |
+              $ErrorActionPreference = 'Stop'
+              $scriptsDir = [System.IO.Path]::Combine($env:SOURCE_DIRECTORY, 'eng', 'scripts')
+              Copy-Item -LiteralPath @(
+                ([System.IO.Path]::Combine($scriptsDir, 'Export-API.ps1')),
+                ([System.IO.Path]::Combine($scriptsDir, 'Get-ApiHash.ps1'))
+              ) -Destination $env:BIN_OUTPUT_DIRECTORY -Force
+              Set-Content `
+                -LiteralPath ([System.IO.Path]::Combine($env:BIN_OUTPUT_DIRECTORY, 'ParseAzureSdkCpp.version')) `
+                -Value $env:PARSER_VERSION `
+                -NoNewline
+            workingDirectory: $(Build.SourcesDirectory)
+          env:
+            SOURCE_DIRECTORY: $(Build.SourcesDirectory)
+            BIN_OUTPUT_DIRECTORY: $(BinOutputDirectory)
+            PARSER_VERSION: $(ApiViewParserVersion)
