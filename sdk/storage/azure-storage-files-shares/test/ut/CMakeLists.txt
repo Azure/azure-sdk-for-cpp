@@ -24,6 +24,7 @@ add_executable (
     share_file_attributes_test.cpp
     share_file_client_test.cpp
     share_file_client_test.hpp
+    share_models_test.cpp
     share_sas_test.cpp
     share_service_client_test.cpp
     share_service_client_test.hpp

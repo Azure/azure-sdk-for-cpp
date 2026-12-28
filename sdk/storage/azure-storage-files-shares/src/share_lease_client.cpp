@@ -3,6 +3,8 @@
 
 #include "azure/storage/files/shares/share_lease_client.hpp"
 
+#include "private/share_model_conversions.hpp"
+
 #include <azure/core/uuid.hpp>
 
 namespace Azure { namespace Storage { namespace Files { namespace Shares {
@@ -23,46 +25,48 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
     if (m_fileClient.HasValue())
     {
       _detail::AssertPathAddressed(m_fileClient.Value().m_fileId, "AcquireLease");
-      _detail::FileClient::AcquireFileLeaseOptions protocolLayerOptions;
-      protocolLayerOptions.ProposedLeaseId = GetLeaseId();
-      protocolLayerOptions.Duration = static_cast<int32_t>(duration.count());
-      protocolLayerOptions.AllowTrailingDot
+      _detail::FileClientAcquireLeaseFileOptions protocolLayerOptions;
+      protocolLayerOptions.XMsProposedLeaseId = GetLeaseId();
+      protocolLayerOptions.XMsLeaseDuration = static_cast<int32_t>(duration.count());
+      protocolLayerOptions.XMsAllowTrailingDot
           = m_fileClient.Value().m_clientConfiguration.AllowTrailingDot;
-      protocolLayerOptions.FileRequestIntent
-          = m_fileClient.Value().m_clientConfiguration.ShareTokenIntent;
+      protocolLayerOptions.XMsFileRequestIntent
+          = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+              m_fileClient.Value().m_clientConfiguration.ShareTokenIntent);
 
-      auto response = _detail::FileClient::AcquireLease(
-          *(m_fileClient.Value().m_pipeline),
-          m_fileClient.Value().m_shareFileUrl,
-          protocolLayerOptions,
-          context);
+      auto response = _internal::InvokeStorageProtocol([&] {
+        return _detail::FileClient(
+                   m_fileClient.Value().m_shareFileUrl, m_fileClient.Value().m_pipeline)
+            .AcquireLeaseFile(protocolLayerOptions, context);
+      });
 
       Models::AcquireLeaseResult ret;
-      ret.ETag = std::move(response.Value.ETag);
-      ret.LastModified = std::move(response.Value.LastModified);
-      ret.LeaseId = std::move(response.Value.LeaseId);
+      ret.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+      ret.LastModified = response.Value.LastModified.ValueOr(DateTime());
+      ret.LeaseId = response.Value.LeaseId.ValueOr(std::string());
 
       return Azure::Response<Models::AcquireLeaseResult>(
           std::move(ret), std::move(response.RawResponse));
     }
     else if (m_shareClient.HasValue())
     {
-      _detail::ShareClient::AcquireShareLeaseOptions protocolLayerOptions;
-      protocolLayerOptions.ProposedLeaseId = GetLeaseId();
-      protocolLayerOptions.Duration = static_cast<int32_t>(duration.count());
-      protocolLayerOptions.FileRequestIntent
-          = m_shareClient.Value().m_clientConfiguration.ShareTokenIntent;
+      _detail::FileClientAcquireLeaseShareOptions protocolLayerOptions;
+      protocolLayerOptions.XMsProposedLeaseId = GetLeaseId();
+      protocolLayerOptions.XMsLeaseDuration = static_cast<int32_t>(duration.count());
+      protocolLayerOptions.XMsFileRequestIntent
+          = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+              m_shareClient.Value().m_clientConfiguration.ShareTokenIntent);
 
-      auto response = _detail::ShareClient::AcquireLease(
-          *(m_shareClient.Value().m_pipeline),
-          m_shareClient.Value().m_shareUrl,
-          protocolLayerOptions,
-          context);
+      auto response = _internal::InvokeStorageProtocol([&] {
+        return _detail::FileClient(
+                   m_shareClient.Value().m_shareUrl, m_shareClient.Value().m_pipeline)
+            .AcquireLeaseShare(protocolLayerOptions, context);
+      });
 
       Models::AcquireLeaseResult ret;
-      ret.ETag = std::move(response.Value.ETag);
-      ret.LastModified = std::move(response.Value.LastModified);
-      ret.LeaseId = std::move(response.Value.LeaseId);
+      ret.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+      ret.LastModified = response.Value.LastModified.ValueOr(DateTime());
+      ret.LeaseId = response.Value.LeaseId.ValueOr(std::string());
 
       return Azure::Response<Models::AcquireLeaseResult>(
           std::move(ret), std::move(response.RawResponse));
@@ -86,21 +90,21 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
     }
     else if (m_shareClient.HasValue())
     {
-      _detail::ShareClient::RenewShareLeaseOptions protocolLayerOptions;
-      protocolLayerOptions.LeaseId = GetLeaseId();
-      protocolLayerOptions.FileRequestIntent
-          = m_shareClient.Value().m_clientConfiguration.ShareTokenIntent;
+      _detail::FileClientRenewLeaseShareOptions protocolLayerOptions;
+      protocolLayerOptions.XMsFileRequestIntent
+          = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+              m_shareClient.Value().m_clientConfiguration.ShareTokenIntent);
 
-      auto response = _detail::ShareClient::RenewLease(
-          *(m_shareClient.Value().m_pipeline),
-          m_shareClient.Value().m_shareUrl,
-          protocolLayerOptions,
-          context);
+      auto response = _internal::InvokeStorageProtocol([&] {
+        return _detail::FileClient(
+                   m_shareClient.Value().m_shareUrl, m_shareClient.Value().m_pipeline)
+            .RenewLeaseShare(GetLeaseId(), protocolLayerOptions, context);
+      });
 
       Models::RenewLeaseResult ret;
-      ret.ETag = std::move(response.Value.ETag);
-      ret.LastModified = std::move(response.Value.LastModified);
-      ret.LeaseId = std::move(response.Value.LeaseId);
+      ret.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+      ret.LastModified = response.Value.LastModified.ValueOr(DateTime());
+      ret.LeaseId = response.Value.LeaseId.ValueOr(std::string());
 
       return Azure::Response<Models::RenewLeaseResult>(
           std::move(ret), std::move(response.RawResponse));
@@ -119,42 +123,42 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
     if (m_fileClient.HasValue())
     {
       _detail::AssertPathAddressed(m_fileClient.Value().m_fileId, "ReleaseLease");
-      _detail::FileClient::ReleaseFileLeaseOptions protocolLayerOptions;
-      protocolLayerOptions.LeaseId = GetLeaseId();
-      protocolLayerOptions.AllowTrailingDot
+      _detail::FileClientReleaseLeaseFileOptions protocolLayerOptions;
+      protocolLayerOptions.XMsAllowTrailingDot
           = m_fileClient.Value().m_clientConfiguration.AllowTrailingDot;
-      protocolLayerOptions.FileRequestIntent
-          = m_fileClient.Value().m_clientConfiguration.ShareTokenIntent;
+      protocolLayerOptions.XMsFileRequestIntent
+          = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+              m_fileClient.Value().m_clientConfiguration.ShareTokenIntent);
 
-      auto response = _detail::FileClient::ReleaseLease(
-          *(m_fileClient.Value().m_pipeline),
-          m_fileClient.Value().m_shareFileUrl,
-          protocolLayerOptions,
-          context);
+      auto response = _internal::InvokeStorageProtocol([&] {
+        return _detail::FileClient(
+                   m_fileClient.Value().m_shareFileUrl, m_fileClient.Value().m_pipeline)
+            .ReleaseLeaseFile(GetLeaseId(), protocolLayerOptions, context);
+      });
 
       Models::ReleaseLeaseResult ret;
-      ret.ETag = std::move(response.Value.ETag);
-      ret.LastModified = std::move(response.Value.LastModified);
+      ret.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+      ret.LastModified = response.Value.LastModified.ValueOr(DateTime());
 
       return Azure::Response<Models::ReleaseLeaseResult>(
           std::move(ret), std::move(response.RawResponse));
     }
     else if (m_shareClient.HasValue())
     {
-      _detail::ShareClient::ReleaseShareLeaseOptions protocolLayerOptions;
-      protocolLayerOptions.LeaseId = GetLeaseId();
-      protocolLayerOptions.FileRequestIntent
-          = m_shareClient.Value().m_clientConfiguration.ShareTokenIntent;
+      _detail::FileClientReleaseLeaseShareOptions protocolLayerOptions;
+      protocolLayerOptions.XMsFileRequestIntent
+          = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+              m_shareClient.Value().m_clientConfiguration.ShareTokenIntent);
 
-      auto response = _detail::ShareClient::ReleaseLease(
-          *(m_shareClient.Value().m_pipeline),
-          m_shareClient.Value().m_shareUrl,
-          protocolLayerOptions,
-          context);
+      auto response = _internal::InvokeStorageProtocol([&] {
+        return _detail::FileClient(
+                   m_shareClient.Value().m_shareUrl, m_shareClient.Value().m_pipeline)
+            .ReleaseLeaseShare(GetLeaseId(), protocolLayerOptions, context);
+      });
 
       Models::ReleaseLeaseResult ret;
-      ret.ETag = std::move(response.Value.ETag);
-      ret.LastModified = std::move(response.Value.LastModified);
+      ret.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+      ret.LastModified = response.Value.LastModified.ValueOr(DateTime());
 
       return Azure::Response<Models::ReleaseLeaseResult>(
           std::move(ret), std::move(response.RawResponse));
@@ -174,56 +178,58 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
     if (m_fileClient.HasValue())
     {
       _detail::AssertPathAddressed(m_fileClient.Value().m_fileId, "ChangeLease");
-      _detail::FileClient::ChangeFileLeaseOptions protocolLayerOptions;
-      protocolLayerOptions.LeaseId = GetLeaseId();
-      protocolLayerOptions.ProposedLeaseId = proposedLeaseId;
-      protocolLayerOptions.AllowTrailingDot
+      _detail::FileClientChangeLeaseFileOptions protocolLayerOptions;
+      protocolLayerOptions.XMsProposedLeaseId = proposedLeaseId;
+      protocolLayerOptions.XMsAllowTrailingDot
           = m_fileClient.Value().m_clientConfiguration.AllowTrailingDot;
-      protocolLayerOptions.FileRequestIntent
-          = m_fileClient.Value().m_clientConfiguration.ShareTokenIntent;
+      protocolLayerOptions.XMsFileRequestIntent
+          = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+              m_fileClient.Value().m_clientConfiguration.ShareTokenIntent);
 
-      auto response = _detail::FileClient::ChangeLease(
-          *(m_fileClient.Value().m_pipeline),
-          m_fileClient.Value().m_shareFileUrl,
-          protocolLayerOptions,
-          context);
+      auto response = _internal::InvokeStorageProtocol([&] {
+        return _detail::FileClient(
+                   m_fileClient.Value().m_shareFileUrl, m_fileClient.Value().m_pipeline)
+            .ChangeLeaseFile(GetLeaseId(), protocolLayerOptions, context);
+      });
 
+      auto leaseId = response.Value.LeaseId.ValueOr(std::string());
       {
         std::lock_guard<std::mutex> guard(m_mutex);
-        m_leaseId = response.Value.LeaseId;
+        m_leaseId = leaseId;
       }
 
       Models::ChangeLeaseResult ret;
-      ret.ETag = std::move(response.Value.ETag);
-      ret.LastModified = std::move(response.Value.LastModified);
-      ret.LeaseId = std::move(response.Value.LeaseId);
+      ret.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+      ret.LastModified = response.Value.LastModified.ValueOr(DateTime());
+      ret.LeaseId = std::move(leaseId);
 
       return Azure::Response<Models::ChangeLeaseResult>(
           std::move(ret), std::move(response.RawResponse));
     }
     else if (m_shareClient.HasValue())
     {
-      _detail::ShareClient::ChangeShareLeaseOptions protocolLayerOptions;
-      protocolLayerOptions.LeaseId = GetLeaseId();
-      protocolLayerOptions.ProposedLeaseId = proposedLeaseId;
-      protocolLayerOptions.FileRequestIntent
-          = m_shareClient.Value().m_clientConfiguration.ShareTokenIntent;
+      _detail::FileClientChangeLeaseShareOptions protocolLayerOptions;
+      protocolLayerOptions.XMsProposedLeaseId = proposedLeaseId;
+      protocolLayerOptions.XMsFileRequestIntent
+          = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+              m_shareClient.Value().m_clientConfiguration.ShareTokenIntent);
 
-      auto response = _detail::ShareClient::ChangeLease(
-          *(m_shareClient.Value().m_pipeline),
-          m_shareClient.Value().m_shareUrl,
-          protocolLayerOptions,
-          context);
+      auto response = _internal::InvokeStorageProtocol([&] {
+        return _detail::FileClient(
+                   m_shareClient.Value().m_shareUrl, m_shareClient.Value().m_pipeline)
+            .ChangeLeaseShare(GetLeaseId(), protocolLayerOptions, context);
+      });
 
+      auto leaseId = response.Value.LeaseId.ValueOr(std::string());
       {
         std::lock_guard<std::mutex> guard(m_mutex);
-        m_leaseId = response.Value.LeaseId;
+        m_leaseId = leaseId;
       }
 
       Models::ChangeLeaseResult ret;
-      ret.ETag = std::move(response.Value.ETag);
-      ret.LastModified = std::move(response.Value.LastModified);
-      ret.LeaseId = std::move(response.Value.LeaseId);
+      ret.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+      ret.LastModified = response.Value.LastModified.ValueOr(DateTime());
+      ret.LeaseId = std::move(leaseId);
 
       return Azure::Response<Models::ChangeLeaseResult>(
           std::move(ret), std::move(response.RawResponse));
@@ -242,41 +248,42 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
     if (m_fileClient.HasValue())
     {
       _detail::AssertPathAddressed(m_fileClient.Value().m_fileId, "BreakLease");
-      _detail::FileClient::BreakFileLeaseOptions protocolLayerOptions;
-      protocolLayerOptions.AllowTrailingDot
+      _detail::FileClientBreakLeaseFileOptions protocolLayerOptions;
+      protocolLayerOptions.XMsAllowTrailingDot
           = m_fileClient.Value().m_clientConfiguration.AllowTrailingDot;
-      protocolLayerOptions.FileRequestIntent
-          = m_fileClient.Value().m_clientConfiguration.ShareTokenIntent;
+      protocolLayerOptions.XMsFileRequestIntent
+          = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+              m_fileClient.Value().m_clientConfiguration.ShareTokenIntent);
 
-      auto response = _detail::FileClient::BreakLease(
-          *(m_fileClient.Value().m_pipeline),
-          m_fileClient.Value().m_shareFileUrl,
-          protocolLayerOptions,
-          context);
+      auto response = _internal::InvokeStorageProtocol([&] {
+        return _detail::FileClient(
+                   m_fileClient.Value().m_shareFileUrl, m_fileClient.Value().m_pipeline)
+            .BreakLeaseFile(protocolLayerOptions, context);
+      });
 
       Models::BreakLeaseResult ret;
-      ret.ETag = std::move(response.Value.ETag);
-      ret.LastModified = std::move(response.Value.LastModified);
+      ret.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+      ret.LastModified = response.Value.LastModified.ValueOr(DateTime());
 
       return Azure::Response<Models::BreakLeaseResult>(
           std::move(ret), std::move(response.RawResponse));
     }
     else if (m_shareClient.HasValue())
     {
-      _detail::ShareClient::BreakShareLeaseOptions protocolLayerOptions;
-      protocolLayerOptions.FileRequestIntent
-          = m_shareClient.Value().m_clientConfiguration.ShareTokenIntent;
+      _detail::FileClientBreakLeaseShareOptions protocolLayerOptions;
+      protocolLayerOptions.XMsFileRequestIntent
+          = _detail::ToNullableEnum<_detail::Models::ShareTokenIntent>(
+              m_shareClient.Value().m_clientConfiguration.ShareTokenIntent);
 
-      auto response = _detail::ShareClient::BreakLease(
-
-          *(m_shareClient.Value().m_pipeline),
-          m_shareClient.Value().m_shareUrl,
-          protocolLayerOptions,
-          context);
+      auto response = _internal::InvokeStorageProtocol([&] {
+        return _detail::FileClient(
+                   m_shareClient.Value().m_shareUrl, m_shareClient.Value().m_pipeline)
+            .BreakLeaseShare(protocolLayerOptions, context);
+      });
 
       Models::BreakLeaseResult ret;
-      ret.ETag = std::move(response.Value.ETag);
-      ret.LastModified = std::move(response.Value.LastModified);
+      ret.ETag = response.Value.Etag.ValueOr(Azure::ETag());
+      ret.LastModified = response.Value.LastModified.ValueOr(DateTime());
 
       return Azure::Response<Models::BreakLeaseResult>(
           std::move(ret), std::move(response.RawResponse));
