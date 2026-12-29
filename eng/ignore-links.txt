@@ -1,1 +1,9 @@
 https://github.com/Azure/azure-sdk-tools/blob/main/eng/common/testproxy/transition-scripts/generate-assets-json.ps1
+https://curl.se/libcurl/c/CURLOPT_CAINFO.html
+https://curl.se/libcurl/c/CURLOPT_CAINFO_BLOB.html
+https://curl.se/libcurl/c/CURLOPT_CAPATH.html
+https://curl.se/libcurl/c/CURLOPT_PROXY.html
+https://curl.se/libcurl/c/CURLOPT_PROXYPASSWORD.html
+https://curl.se/libcurl/c/CURLOPT_PROXYUSERNAME.html
+https://curl.se/libcurl/c/CURLOPT_SSL_OPTIONS.html
+https://curl.se/libcurl/c/CURLOPT_SSL_VERIFYPEER.html
