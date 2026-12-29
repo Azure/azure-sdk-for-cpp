@@ -88,12 +88,14 @@ std::vector<Ownership> Azure::Messaging::EventHubs::BlobCheckpointStore::ClaimOw
         newOwnerships.emplace_back(newOwnership);
       }
     }
-    catch (...)
+    catch (Azure::Core::RequestFailedException const& ex)
     {
-      // we can fail to claim ownership and that's okay - it's expected that clients will
-      // attempt to claim with whatever state they hold locally. If they fail it just means
-      // someone else claimed ownership before them.
-      continue;
+      // A competing owner can change the ETag before we claim the partition.
+      if (ex.StatusCode != Azure::Core::Http::HttpStatusCode::PreconditionFailed
+          || ex.ErrorCode != "ConditionNotMet")
+      {
+        throw;
+      }
     }
   }
   return newOwnerships;
@@ -192,15 +194,11 @@ Azure::Messaging::EventHubs::BlobCheckpointStore::SetMetadata(
   }
   catch (Azure::Core::RequestFailedException const& ex)
   {
-    // Ignore HTTP code 412 meaning condition could not be met;
-    if (ex.StatusCode == Azure::Core::Http::HttpStatusCode::PreconditionFailed)
-    {
-    }
     if (ex.StatusCode == Azure::Core::Http::HttpStatusCode::NotFound)
     {
       Azure::Core::Diagnostics::_internal::Log::Write(
           Azure::Core::Diagnostics::Logger::Level::Warning,
-          "Set Metadata failed with PreconditionFailed or NotFound.; Upload blob content");
+          "Blob not found while setting metadata. Uploading blob content.");
 
       std::string blobContent = "";
       // throws when blob does not exist , we need to upload the blob in order to create it

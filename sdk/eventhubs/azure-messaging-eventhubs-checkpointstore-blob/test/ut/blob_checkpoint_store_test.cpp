@@ -6,6 +6,59 @@
 
 namespace Azure { namespace Messaging { namespace EventHubs { namespace Test {
 
+  namespace {
+    class ClaimTransport final : public Azure::Core::Http::HttpTransport {
+    public:
+      std::string ErrorCode = "ConditionNotMet";
+
+      std::unique_ptr<Azure::Core::Http::RawResponse> Send(
+          Azure::Core::Http::Request& request,
+          Azure::Core::Context const&) override
+      {
+        using namespace Azure::Core::Http;
+        // The store creates the container before updating blob metadata.
+        if (request.GetUrl().GetQueryParameters().count("comp") == 0)
+        {
+          auto response = std::make_unique<RawResponse>(1, 1, HttpStatusCode::Created, "Created");
+          response->SetHeader("etag", "etag");
+          response->SetHeader("last-modified", "Wed, 21 Oct 2015 07:28:00 GMT");
+          response->SetBodyStream(std::make_unique<Azure::Core::IO::MemoryBodyStream>(nullptr, 0));
+          return response;
+        }
+        auto response = std::make_unique<RawResponse>(
+            1, 1, HttpStatusCode::PreconditionFailed, "Precondition Failed");
+        response->SetHeader("x-ms-error-code", ErrorCode);
+        response->SetBodyStream(std::make_unique<Azure::Core::IO::MemoryBodyStream>(nullptr, 0));
+        return response;
+      }
+    };
+  } // namespace
+
+  TEST(BlobOwnershipTest, OnlySkipEtagConflicts)
+  {
+    auto transport = std::make_shared<ClaimTransport>();
+    Azure::Storage::Blobs::BlobClientOptions options;
+    options.Transport.Transport = transport;
+    Azure::Storage::Blobs::BlobContainerClient container(
+        "https://example.blob.core.windows.net/checkpoints", options);
+    BlobCheckpointStore store(container);
+    std::vector<Models::Ownership> claims{
+        Models::Ownership{"group", "hub", "namespace", "0", "owner", Azure::ETag("stale")}};
+
+    EXPECT_TRUE(store.ClaimOwnership(claims).empty());
+    transport->ErrorCode = "LeaseIdMissing";
+    try
+    {
+      store.ClaimOwnership(claims);
+      FAIL() << "Expected the lease error to reach the caller";
+    }
+    catch (Azure::Core::RequestFailedException const& ex)
+    {
+      EXPECT_EQ(Azure::Core::Http::HttpStatusCode::PreconditionFailed, ex.StatusCode);
+      EXPECT_EQ("LeaseIdMissing", ex.ErrorCode);
+    }
+  }
+
   class BlobCheckpointStoreTest : public EventHubsTestBase {
     virtual void SetUp() override
     {

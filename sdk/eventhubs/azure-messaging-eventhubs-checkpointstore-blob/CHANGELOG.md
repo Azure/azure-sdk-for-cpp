@@ -8,6 +8,8 @@
 
 ### Bugs Fixed
 
+- Fixed `ClaimOwnership` silently ignoring storage errors such as `LeaseIdMissing`.
+
 ### Other Changes
 
 ## 1.0.0-beta.5 (2026-11-06)
