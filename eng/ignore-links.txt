@@ -25,3 +25,5 @@ https://openid.net/specs/openid-connect-discovery-1_0.html
 https://en.cppreference.com/w/cpp/chrono/duration
 https://en.cppreference.com/w/cpp/error/exception/what
 https://en.cppreference.com/w/cpp/named_req/Swappable
+https://datatracker.ietf.org/doc/html/rfc7517
+https://tools.ietf.org/html/rfc7517
