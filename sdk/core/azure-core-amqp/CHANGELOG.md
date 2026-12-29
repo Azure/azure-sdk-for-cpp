@@ -10,6 +10,8 @@
 
 ### Other Changes
 
+- Fixed a uAMQP unit test that failed to compile with RTTI disabled. [[#7401]](https://github.com/Azure/azure-sdk-for-cpp/issues/7401)
+
 ## 1.0.0-beta.15 (2026-11-20)
 
 ### Bugs Fixed
