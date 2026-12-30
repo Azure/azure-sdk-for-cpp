@@ -4,25 +4,33 @@
 
 ### Features Added
 
-- Added `azure-deprecating` to the default list of allowed (unsanitized) HTTP headers logged by the HTTP pipeline. See [Azure API guidelines: Deprecating Behavior Notification](https://github.com/microsoft/api-guidelines/blob/vNext/azure/Guidelines.md#deprecating-behavior-notification) for more information.
-
 ### Breaking Changes
 
 ### Bugs Fixed
 
 - [[#7272]](https://github.com/Azure/azure-sdk-for-cpp/issues/7272) Copying `RequestFailedException` (and derived types such as `Azure::Storage::StorageException`) now preserves `what()` instead of replacing it with the service `Message` field. Because the copy constructor is inline in an installed header, consumers linking a prebuilt binary must rebuild to pick up this fix.
+
+### Other Changes
+
+## 1.16.5 (2026-12-03)
+
+### Features Added
+
+- Added `azure-deprecating` to the default list of allowed (unsanitized) HTTP headers logged by the HTTP pipeline. See [Azure API guidelines: Deprecating Behavior Notification](https://github.com/microsoft/api-guidelines/blob/vNext/azure/Guidelines.md#deprecating-behavior-notification) for more information.
+
+### Bugs Fixed
 - [[#7353]](https://github.com/Azure/azure-sdk-for-cpp/pull/7353) Fixed a hang in the WinHTTP transport where `WinHttpRequest`'s destructor could block forever when the request was destroyed before `WinHttpSendRequest` associated the request context with the handle, causing `WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING` to be discarded.
 - [[#7200]](https://github.com/Azure/azure-sdk-for-cpp/pull/7200) Fix global-buffer-overflow and undefined shift in `Base64Decode()`. (A community contribution, courtesy of _[groeneai](https://github.com/groeneai)_)
 - Fixed a crash in the WinHTTP transport caused by a race condition where `SetEvent` could be invoked on an already closed handle.
 - Fixed process-heap lock contention during concurrent uploads in the WinHTTP and libcurl transports by sending `MemoryBodyStream` payloads without an intermediate copy, reusing an uninitialized per-thread 64 KiB staging buffer for non-contiguous streams, and closing the WinHTTP request handle before releasing the staging buffer on cancellation or error.
-
-### Other Changes
+- [[#7456]](https://github.com/Azure/azure-sdk-for-cpp/pull/7456) Fix curl transport build with OpenSSL 4.0. (A community contribution, courtesy of _[daeho-ro](https://github.com/daeho-ro)_)
 
 ### Acknowledgments
 
 Thank you to our developer community members who helped to make Azure Core better with their contributions to this release:
 
 - Groene AI _([GitHub](https://github.com/groeneai))_
+- Daeho Ro _([GitHub](https://github.com/daeho-ro))_
 
 ## 1.16.4 (2026-07-10)
 

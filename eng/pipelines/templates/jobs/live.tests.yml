@@ -52,6 +52,10 @@ parameters:
 jobs:
 - job:
   displayName: ValidateLive
+  # Live tests reach per-run test resources (e.g. *.servicebus.windows.net) that DefaultDeny blocks.
+  # Validation jobs are exempt from network isolation but must not publish pipeline artifacts.
+  templateContext:
+    type: validationJob
   dependsOn: ${{ parameters.DependsOn }}
   condition: and(ne(variables['Skip.LiveTest'], 'true'), ne(${{ parameters.Matrix }}, '{}'))
   timeoutInMinutes: ${{ parameters.TimeoutInMinutes }}
@@ -63,6 +67,8 @@ jobs:
       vmImage: $(OSVmImage)
     ${{ else }}:
       image: $(OSVmImage)
+      # 1ES PT does not translate `image` for validation jobs, so request the image explicitly.
+      demands: ImageOverride -equals $(OSVmImage)
     os: ${{ parameters.OSName }}
 
 

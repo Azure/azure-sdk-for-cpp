@@ -8,18 +8,75 @@
 
 #include <algorithm>
 #include <cstring>
+#include <limits>
+#include <stdexcept>
 
 namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
 
   namespace {
+    size_t ToSizeT(int64_t value, const char* what)
+    {
+      if (value < 0)
+      {
+        throw std::runtime_error(std::string("Invalid negative ") + what + " in Avro stream.");
+      }
+      if (static_cast<uint64_t>(value)
+          > static_cast<uint64_t>((std::numeric_limits<size_t>::max)()))
+      {
+        throw std::runtime_error(std::string("Avro ") + what + " exceeds maximum size.");
+      }
+      return static_cast<size_t>(value);
+    }
+
+    size_t RemainingBytes(const AvroStreamReader::ReaderPos& data)
+    {
+      if (data.BufferPtr == nullptr)
+      {
+        throw std::runtime_error("Invalid Avro reader position.");
+      }
+      const size_t effectiveEnd = (std::min)(data.BufferPtr->size(), data.EndOffset);
+      if (data.Offset > effectiveEnd)
+      {
+        throw std::runtime_error("Unexpected EOF of Avro stream.");
+      }
+      return effectiveEnd - data.Offset;
+    }
+
+    void AdvancePos(AvroStreamReader::ReaderPos& data, size_t n)
+    {
+      if (n > RemainingBytes(data))
+      {
+        throw std::runtime_error("Unexpected EOF of Avro stream.");
+      }
+      data.Offset += n;
+    }
+
+    int64_t DecodeZigZag(uint64_t r)
+    {
+      return static_cast<int64_t>((r >> 1) ^ (0ULL - (r & 1ULL)));
+    }
+
     int64_t parseInt(AvroStreamReader::ReaderPos& data)
     {
       uint64_t r = 0;
       int nb = 0;
       while (true)
       {
+        if (RemainingBytes(data) < 1)
+        {
+          throw std::runtime_error("Unexpected EOF of Avro stream.");
+        }
         uint8_t c = (*data.BufferPtr)[data.Offset++];
-        r = r | ((static_cast<uint64_t>(c) & 0x7f) << (nb * 7));
+        if (nb == 9)
+        {
+          if (c > 1)
+          {
+            throw std::runtime_error("Invalid Avro varint.");
+          }
+          r |= static_cast<uint64_t>(c) << 63;
+          break;
+        }
+        r |= (static_cast<uint64_t>(c) & 0x7f) << (nb * 7);
         if (c & 0x80)
         {
           ++nb;
@@ -27,7 +84,7 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
         }
         break;
       }
-      return static_cast<int64_t>(r >> 1) ^ -static_cast<int64_t>(r & 0x01);
+      return DecodeZigZag(r);
     }
 
     AvroSchema ParseSchemaFromJsonString(const std::string& jsonSchema)
@@ -41,23 +98,34 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
           {"double", AvroSchema::DoubleSchema},
           {"boolean", AvroSchema::BoolSchema},
           {"null", AvroSchema::NullSchema},
-          {"string", AvroSchema::StringSchema},
       };
       std::map<std::string, AvroSchema> nameSchemaMap = BuiltinNameSchemaMap;
+      constexpr size_t MaxSchemaDepth = 64;
 
-      std::function<AvroSchema(const Core::Json::_internal::json& obj)> parseSchemaFromJsonObject;
-      parseSchemaFromJsonObject = [&](const Core::Json::_internal::json& obj) -> AvroSchema {
+      std::function<AvroSchema(const Core::Json::_internal::json& obj, size_t depth)>
+          parseSchemaFromJsonObject;
+      parseSchemaFromJsonObject
+          = [&](const Core::Json::_internal::json& obj, size_t depth) -> AvroSchema {
+        if (depth > MaxSchemaDepth)
+        {
+          throw std::runtime_error("Avro schema nesting depth exceeded.");
+        }
         if (obj.is_string())
         {
           auto typeName = obj.get<std::string>();
-          return nameSchemaMap.find(typeName)->second;
+          auto it = nameSchemaMap.find(typeName);
+          if (it == nameSchemaMap.end())
+          {
+            throw std::runtime_error("Unrecognized type " + typeName + " in Avro schema.");
+          }
+          return it->second;
         }
         else if (obj.is_array())
         {
           std::vector<AvroSchema> unionSchemas;
           for (const auto& s : obj)
           {
-            unionSchemas.push_back(parseSchemaFromJsonObject(s));
+            unionSchemas.push_back(parseSchemaFromJsonObject(s, depth + 1));
           }
           return AvroSchema::UnionSchema(std::move(unionSchemas));
         }
@@ -82,8 +150,10 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
             std::vector<std::pair<std::string, AvroSchema>> fieldsSchema;
             for (const auto& field : obj["fields"])
             {
-              fieldsSchema.push_back(std::make_pair(
-                  field["name"].get<std::string>(), parseSchemaFromJsonObject(field["type"])));
+              fieldsSchema.push_back(
+                  std::make_pair(
+                      field["name"].get<std::string>(),
+                      parseSchemaFromJsonObject(field["type"], depth + 1)));
             }
 
             const std::string recordName = obj["name"].get<std::string>();
@@ -97,11 +167,12 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
           }
           else if (typeName == "array")
           {
-            return AvroSchema::ArraySchema(parseSchemaFromJsonObject(obj["items"]));
+            return AvroSchema::ArraySchema(parseSchemaFromJsonObject(obj["items"], depth + 1));
           }
           else if (typeName == "map")
           {
-            return AvroSchema::MapSchema(parseSchemaFromJsonObject(obj["items"]));
+            const auto& valueSchema = obj.count("values") != 0 ? obj["values"] : obj["items"];
+            return AvroSchema::MapSchema(parseSchemaFromJsonObject(valueSchema, depth + 1));
           }
           else if (typeName == "fixed")
           {
@@ -115,11 +186,11 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
             throw std::runtime_error("Unrecognized type " + typeName + " in Avro schema.");
           }
         }
-        AZURE_UNREACHABLE_CODE();
+        throw std::runtime_error("Invalid Avro schema definition.");
       };
 
       auto jsonRoot = Core::Json::_internal::json::parse(jsonSchema.begin(), jsonSchema.end());
-      return parseSchemaFromJsonObject(jsonRoot);
+      return parseSchemaFromJsonObject(jsonRoot, 0);
     }
   } // namespace
 
@@ -129,10 +200,23 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     int nb = 0;
     while (true)
     {
+      if (m_hasReadLimit && m_pos.Offset >= m_readLimit)
+      {
+        throw std::runtime_error("Avro block exceeds declared size.");
+      }
       Preload(1, context);
       uint8_t c = m_streambuffer[m_pos.Offset++];
 
-      r = r | ((static_cast<uint64_t>(c) & 0x7f) << (nb * 7));
+      if (nb == 9)
+      {
+        if (c > 1)
+        {
+          throw std::runtime_error("Invalid Avro varint.");
+        }
+        r |= static_cast<uint64_t>(c) << 63;
+        break;
+      }
+      r |= (static_cast<uint64_t>(c) & 0x7f) << (nb * 7);
       if (c & 0x80)
       {
         ++nb;
@@ -140,17 +224,25 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
       }
       break;
     }
-    return static_cast<int64_t>(r >> 1) ^ -static_cast<int64_t>(r & 0x01);
+    return DecodeZigZag(r);
   }
 
   void AvroStreamReader::Advance(size_t n, const Core::Context& context)
   {
+    if (m_hasReadLimit && n > m_readLimit - m_pos.Offset)
+    {
+      throw std::runtime_error("Avro block exceeds declared size.");
+    }
     Preload(n, context);
     m_pos.Offset += n;
   }
 
   size_t AvroStreamReader::Preload(size_t n, const Core::Context& context)
   {
+    if (n > m_streambuffer.max_size() - m_pos.Offset)
+    {
+      throw std::runtime_error("Avro stream buffer size overflow.");
+    }
     size_t oldAvailable = AvailableBytes();
     while (true)
     {
@@ -175,11 +267,22 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     {
       return availableBytes;
     }
-    const size_t MinRead = 4096;
-    size_t tryReadSize = (std::max)(n, MinRead);
+    constexpr size_t MinRead = 4096;
+    constexpr size_t MaxReadChunk = 4 * 1024 * 1024;
+    size_t neededBytes = n - availableBytes;
+    size_t tryReadSize = (std::min)((std::max)(neededBytes, MinRead), MaxReadChunk);
     size_t currSize = m_streambuffer.size();
-    m_streambuffer.resize(m_streambuffer.size() + tryReadSize);
+    if (tryReadSize > m_streambuffer.max_size() - currSize)
+    {
+      throw std::runtime_error("Avro stream buffer size overflow.");
+    }
+    m_streambuffer.resize(currSize + tryReadSize);
     size_t actualReadSize = m_stream->Read(m_streambuffer.data() + currSize, tryReadSize, context);
+    if (actualReadSize > tryReadSize)
+    {
+      m_streambuffer.resize(currSize);
+      throw std::runtime_error("Invalid read size from Avro stream.");
+    }
     m_streambuffer.resize(currSize + actualReadSize);
     return AvailableBytes();
   }
@@ -192,9 +295,28 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
       return;
     }
     const size_t availableBytes = AvailableBytes();
-    std::memmove(&m_streambuffer[0], &m_streambuffer[m_pos.Offset], availableBytes);
+    if (availableBytes > 0)
+    {
+      std::memmove(m_streambuffer.data(), m_streambuffer.data() + m_pos.Offset, availableBytes);
+    }
     m_streambuffer.resize(availableBytes);
     m_pos.Offset = 0;
+  }
+
+  void AvroStreamReader::SetReadLimit(size_t maxBytes)
+  {
+    if (maxBytes > (std::numeric_limits<size_t>::max)() - m_pos.Offset)
+    {
+      throw std::runtime_error("Avro stream read limit overflow.");
+    }
+    m_hasReadLimit = true;
+    m_readLimit = m_pos.Offset + maxBytes;
+  }
+
+  void AvroStreamReader::ClearReadLimit()
+  {
+    m_hasReadLimit = false;
+    m_readLimit = 0;
   }
 
   const AvroSchema AvroSchema::StringSchema(AvroDatumType::String);
@@ -247,6 +369,7 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
 
   AvroSchema AvroSchema::FixedSchema(std::string name, int64_t size)
   {
+    (void)ToSizeT(size, "fixed schema size");
     AvroSchema fixedSchema(AvroDatumType::Fixed);
     fixedSchema.m_name = std::move(name);
     fixedSchema.m_status = std::make_shared<SharedStatus>();
@@ -260,7 +383,7 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     if (m_schema.Type() == AvroDatumType::String || m_schema.Type() == AvroDatumType::Bytes)
     {
       int64_t stringSize = reader.ParseInt(context);
-      reader.Advance(static_cast<size_t>(stringSize), context);
+      reader.Advance(ToSizeT(stringSize, "string/bytes length"), context);
     }
     else if (
         m_schema.Type() == AvroDatumType::Int || m_schema.Type() == AvroDatumType::Long
@@ -302,12 +425,16 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
         }
         else if (numElementsInBlock < 0)
         {
+          if (numElementsInBlock == (std::numeric_limits<int64_t>::min)())
+          {
+            throw std::runtime_error("Invalid Avro array block count.");
+          }
           int64_t blockSize = reader.ParseInt(context);
-          reader.Advance(static_cast<size_t>(blockSize), context);
+          reader.Advance(ToSizeT(blockSize, "array block size"), context);
         }
         else
         {
-          for (auto i = 0; i < numElementsInBlock; ++i)
+          for (int64_t i = 0; i < numElementsInBlock; ++i)
           {
             AvroDatum(m_schema.ItemSchema()).Fill(reader, context);
           }
@@ -325,8 +452,12 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
         }
         else if (numElementsInBlock < 0)
         {
+          if (numElementsInBlock == (std::numeric_limits<int64_t>::min)())
+          {
+            throw std::runtime_error("Invalid Avro map block count.");
+          }
           int64_t blockSize = reader.ParseInt(context);
-          reader.Advance(static_cast<size_t>(blockSize), context);
+          reader.Advance(ToSizeT(blockSize, "map block size"), context);
         }
         else
         {
@@ -341,7 +472,12 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     else if (m_schema.Type() == AvroDatumType::Union)
     {
       int64_t i = reader.ParseInt(context);
-      AvroDatum(m_schema.FieldSchemas()[static_cast<size_t>(i)]).Fill(reader, context);
+      const auto& schemas = m_schema.FieldSchemas();
+      if (i < 0 || static_cast<uint64_t>(i) >= schemas.size())
+      {
+        throw std::runtime_error("Invalid Avro union index.");
+      }
+      AvroDatum(schemas[static_cast<size_t>(i)]).Fill(reader, context);
     }
     else if (m_schema.Type() == AvroDatumType::Fixed)
     {
@@ -351,6 +487,7 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     {
       AZURE_UNREACHABLE_CODE();
     }
+    m_data.EndOffset = reader.m_pos.Offset;
   }
 
   void AvroDatum::Fill(AvroStreamReader::ReaderPos& data)
@@ -359,7 +496,7 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     if (m_schema.Type() == AvroDatumType::String || m_schema.Type() == AvroDatumType::Bytes)
     {
       int64_t stringSize = parseInt(data);
-      data.Offset += static_cast<size_t>(stringSize);
+      AdvancePos(data, ToSizeT(stringSize, "string/bytes length"));
     }
     else if (
         m_schema.Type() == AvroDatumType::Int || m_schema.Type() == AvroDatumType::Long
@@ -369,19 +506,19 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     }
     else if (m_schema.Type() == AvroDatumType::Float)
     {
-      data.Offset += 4;
+      AdvancePos(data, 4);
     }
     else if (m_schema.Type() == AvroDatumType::Double)
     {
-      data.Offset += 8;
+      AdvancePos(data, 8);
     }
     else if (m_schema.Type() == AvroDatumType::Bool)
     {
-      data.Offset += 1;
+      AdvancePos(data, 1);
     }
     else if (m_schema.Type() == AvroDatumType::Null)
     {
-      data.Offset += 0;
+      AdvancePos(data, 0);
     }
     else if (m_schema.Type() == AvroDatumType::Record)
     {
@@ -401,12 +538,16 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
         }
         else if (numElementsInBlock < 0)
         {
+          if (numElementsInBlock == (std::numeric_limits<int64_t>::min)())
+          {
+            throw std::runtime_error("Invalid Avro array block count.");
+          }
           int64_t blockSize = parseInt(data);
-          data.Offset += static_cast<size_t>(blockSize);
+          AdvancePos(data, ToSizeT(blockSize, "array block size"));
         }
         else
         {
-          for (auto i = 0; i < numElementsInBlock; ++i)
+          for (int64_t i = 0; i < numElementsInBlock; ++i)
           {
             AvroDatum(m_schema.ItemSchema()).Fill(data);
           }
@@ -424,8 +565,12 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
         }
         else if (numElementsInBlock < 0)
         {
+          if (numElementsInBlock == (std::numeric_limits<int64_t>::min)())
+          {
+            throw std::runtime_error("Invalid Avro map block count.");
+          }
           int64_t blockSize = parseInt(data);
-          data.Offset += static_cast<size_t>(blockSize);
+          AdvancePos(data, ToSizeT(blockSize, "map block size"));
         }
         else
         {
@@ -440,16 +585,22 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     else if (m_schema.Type() == AvroDatumType::Union)
     {
       int64_t i = parseInt(data);
-      AvroDatum(m_schema.FieldSchemas()[static_cast<size_t>(i)]).Fill(data);
+      const auto& schemas = m_schema.FieldSchemas();
+      if (i < 0 || static_cast<uint64_t>(i) >= schemas.size())
+      {
+        throw std::runtime_error("Invalid Avro union index.");
+      }
+      AvroDatum(schemas[static_cast<size_t>(i)]).Fill(data);
     }
     else if (m_schema.Type() == AvroDatumType::Fixed)
     {
-      data.Offset += m_schema.Size();
+      AdvancePos(data, m_schema.Size());
     }
     else
     {
       AZURE_UNREACHABLE_CODE();
     }
+    m_data.EndOffset = data.Offset;
   }
 
   template <> AvroDatum::StringView AvroDatum::Value() const
@@ -458,20 +609,29 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     if (m_schema.Type() == AvroDatumType::String || m_schema.Type() == AvroDatumType::Bytes)
     {
       const int64_t length = parseInt(data);
-      const uint8_t* start = &(*data.BufferPtr)[data.Offset];
-      StringView ret{start, static_cast<size_t>(length)};
-      data.Offset += static_cast<size_t>(length);
+      const size_t byteLength = ToSizeT(length, "string/bytes length");
+      if (byteLength > RemainingBytes(data))
+      {
+        throw std::runtime_error("Unexpected EOF of Avro stream.");
+      }
+      const uint8_t* start = data.BufferPtr->data() + data.Offset;
+      StringView ret{start, byteLength};
+      data.Offset += byteLength;
       return ret;
     }
     if (m_schema.Type() == AvroDatumType::Fixed)
     {
       const size_t fixedSize = m_schema.Size();
-      const uint8_t* start = &(*data.BufferPtr)[data.Offset];
+      if (fixedSize > RemainingBytes(data))
+      {
+        throw std::runtime_error("Unexpected EOF of Avro stream.");
+      }
+      const uint8_t* start = data.BufferPtr->data() + data.Offset;
       StringView ret{start, fixedSize};
       data.Offset += fixedSize;
       return ret;
     }
-    AZURE_UNREACHABLE_CODE();
+    throw std::runtime_error("Unexpected Avro datum type.");
   }
 
   template <> std::string AvroDatum::Value() const
@@ -488,18 +648,39 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
 
   template <> int64_t AvroDatum::Value() const
   {
+    if (m_schema.Type() != AvroDatumType::Int && m_schema.Type() != AvroDatumType::Long
+        && m_schema.Type() != AvroDatumType::Enum)
+    {
+      throw std::runtime_error("Unexpected Avro datum type.");
+    }
     auto data = m_data;
     return parseInt(data);
   }
 
   template <> int32_t AvroDatum::Value() const { return static_cast<int32_t>(Value<int64_t>()); }
 
-  template <> bool AvroDatum::Value() const { return Value<int64_t>(); }
+  template <> bool AvroDatum::Value() const
+  {
+    if (m_schema.Type() != AvroDatumType::Bool)
+    {
+      throw std::runtime_error("Unexpected Avro datum type.");
+    }
+    auto data = m_data;
+    if (RemainingBytes(data) < 1)
+    {
+      throw std::runtime_error("Unexpected EOF of Avro stream.");
+    }
+    return (*data.BufferPtr)[data.Offset] != 0;
+  }
 
   template <> std::nullptr_t AvroDatum::Value() const { return nullptr; }
 
   template <> AvroRecord AvroDatum::Value() const
   {
+    if (m_schema.Type() != AvroDatumType::Record)
+    {
+      throw std::runtime_error("Unexpected Avro datum type.");
+    }
     auto data = m_data;
 
     AvroRecord r;
@@ -516,6 +697,10 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
 
   template <> AvroMap AvroDatum::Value() const
   {
+    if (m_schema.Type() != AvroDatumType::Map)
+    {
+      throw std::runtime_error("Unexpected Avro datum type.");
+    }
     auto data = m_data;
 
     AvroMap m;
@@ -526,10 +711,22 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
       {
         break;
       }
+      bool hasBlockSize = false;
+      size_t blockEndOffset = 0;
       if (numElementsInBlock < 0)
       {
+        if (numElementsInBlock == (std::numeric_limits<int64_t>::min)())
+        {
+          throw std::runtime_error("Invalid Avro map block count.");
+        }
         numElementsInBlock = -numElementsInBlock;
-        parseInt(data);
+        const size_t blockSize = ToSizeT(parseInt(data), "map block size");
+        if (blockSize > RemainingBytes(data))
+        {
+          throw std::runtime_error("Unexpected EOF of Avro stream.");
+        }
+        hasBlockSize = true;
+        blockEndOffset = data.Offset + blockSize;
       }
       for (int64_t i = 0; i < numElementsInBlock; ++i)
       {
@@ -537,7 +734,15 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
         keyDatum.Fill(data);
         auto valueDatum = AvroDatum(m_schema.ItemSchema());
         valueDatum.Fill(data);
+        if (hasBlockSize && data.Offset > blockEndOffset)
+        {
+          throw std::runtime_error("Avro map block exceeds declared size.");
+        }
         m[keyDatum.Value<std::string>()] = valueDatum;
+      }
+      if (hasBlockSize && data.Offset != blockEndOffset)
+      {
+        throw std::runtime_error("Avro map block size mismatch.");
       }
     }
     return m;
@@ -549,11 +754,16 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     if (m_schema.Type() == AvroDatumType::Union)
     {
       int64_t i = parseInt(data);
-      auto datum = AvroDatum(m_schema.FieldSchemas()[static_cast<size_t>(i)]);
+      const auto& schemas = m_schema.FieldSchemas();
+      if (i < 0 || static_cast<uint64_t>(i) >= schemas.size())
+      {
+        throw std::runtime_error("Invalid Avro union index.");
+      }
+      auto datum = AvroDatum(schemas[static_cast<size_t>(i)]);
       datum.Fill(data);
       return datum;
     }
-    AZURE_UNREACHABLE_CODE();
+    throw std::runtime_error("Unexpected Avro datum type.");
   }
 
   AvroObjectContainerReader::AvroObjectContainerReader(Core::IO::BodyStream& stream)
@@ -585,7 +795,12 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
         throw std::runtime_error("Invalid Avro object container magic.");
       }
       AvroMap meta = fileHeader.Field("meta").Value<AvroMap>();
-      std::string objectSchemaJson = meta["avro.schema"].Value<std::string>();
+      auto schemaIt = meta.find("avro.schema");
+      if (schemaIt == meta.end())
+      {
+        throw std::runtime_error("Missing avro.schema in Avro object container header.");
+      }
+      std::string objectSchemaJson = schemaIt->second.Value<std::string>();
       std::string codec = "null";
       if (meta.count("avro.codec") != 0)
       {
@@ -602,16 +817,28 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
 
     if (m_remainingObjectInCurrentBlock == 0)
     {
+      m_reader->ClearReadLimit();
       m_reader->Discard();
       m_remainingObjectInCurrentBlock = m_reader->ParseInt(context);
-      int64_t ObjectsSize = m_reader->ParseInt(context);
-      m_reader->Preload(static_cast<size_t>(ObjectsSize), context);
+      if (m_remainingObjectInCurrentBlock <= 0)
+      {
+        throw std::runtime_error("Invalid Avro block object count.");
+      }
+      const size_t objectsSize = ToSizeT(m_reader->ParseInt(context), "block size");
+      m_reader->Preload(objectsSize, context);
+      m_currentBlockEndOffset = m_reader->Offset() + objectsSize;
+      m_reader->SetReadLimit(objectsSize);
     }
 
     auto objectDatum = AvroDatum(*m_objectSchema);
     objectDatum.Fill(*m_reader, context);
     if (--m_remainingObjectInCurrentBlock == 0)
     {
+      m_reader->ClearReadLimit();
+      if (m_reader->Offset() != m_currentBlockEndOffset)
+      {
+        throw std::runtime_error("Avro block size mismatch.");
+      }
       auto markerDatum = AvroDatum(SyncMarkerSchema);
       markerDatum.Fill(*m_reader, context);
       auto marker = markerDatum.Value<std::string>();
@@ -629,6 +856,10 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
       size_t count,
       Azure::Core::Context const& context)
   {
+    if (count == 0)
+    {
+      return 0;
+    }
     if (m_parserBuffer.Length != 0)
     {
       size_t bytesToCopy = (std::min)(m_parserBuffer.Length, count);
@@ -653,7 +884,15 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
         auto record = datum.Value<AvroRecord>();
         auto dataDatum = record.Field("data");
         m_parserBuffer = dataDatum.Value<AvroDatum::StringView>();
-        return OnRead(buffer, count, context);
+        if (m_parserBuffer.Length != 0)
+        {
+          size_t bytesToCopy = (std::min)(m_parserBuffer.Length, count);
+          std::memcpy(buffer, m_parserBuffer.Data, bytesToCopy);
+          m_parserBuffer.Data += bytesToCopy;
+          m_parserBuffer.Length -= bytesToCopy;
+          return bytesToCopy;
+        }
+        continue;
       }
       if (datum.Schema().Name() == "com.microsoft.azure.storage.queryBlobContents.progress"
           && m_progressCallback)

@@ -1,14 +1,23 @@
 # Release History
 
-## 1.0.0-beta.16 (Unreleased)
-
-### Features Added
-
-### Breaking Changes
+## 1.0.0-beta.17 (2026-12-09)
 
 ### Bugs Fixed
 
+- [[#7333]](https://github.com/Azure/azure-sdk-for-cpp/issues/7333) `ProducerClient::Send` now keeps the cached sender and link when the service reports a `com.microsoft:server-busy` rejection. The service reports that condition on the disposition of the transfer and it keeps the link attached, so the retry reuses the same link instead of paying a full attach round trip.
+
+## 1.0.0-beta.16 (2026-11-06)
+
+### Bugs Fixed
+
+- Fixed uAMQP properties queries ignoring cancellation and deadlines while waiting for another properties query to finish.
+
+- Fixed producer cleanup after partition discovery fails during management-client initialization or session shutdown. Cleanup now ends an acquired session independently of management-client creation and supports repeated close calls.
+- Synchronized uAMQP properties queries with cleanup during producer recovery. Cleanup cancels an active query before releasing its management client and session, without cancelling the caller's context. Rust cancellation and concurrent cleanup are deferred to [azure-sdk-for-rust#5527](https://github.com/Azure/azure-sdk-for-rust/issues/5527).
+
 ### Other Changes
+
+- Updated the minimum `azure-core-amqp-cpp` dependency to `1.0.0-beta.14`.
 
 ## 1.0.0-beta.15 (2026-09-02)
 

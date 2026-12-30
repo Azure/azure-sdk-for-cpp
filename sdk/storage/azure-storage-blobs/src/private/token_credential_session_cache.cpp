@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-#include "token_credential_session_provider.hpp"
+#include "token_credential_session_cache.hpp"
 
 #include "package_version.hpp"
 
@@ -21,16 +21,15 @@
 namespace {
 constexpr auto SessionRefreshLeadTime = std::chrono::seconds(30);
 constexpr auto SessionRefreshSuppression = std::chrono::seconds(30);
+constexpr auto SessionCreationWaitInterval = std::chrono::milliseconds(100);
 constexpr auto SessionFailureCooldown = std::chrono::minutes(5);
 
 } // namespace
 
 namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
 
-  std::string TokenCredentialSessionProvider::GetContainerUrl(
-      const Azure::Core::Http::Request& request) const
+  std::string TokenCredentialSessionCache::GetContainerUrl(const Azure::Core::Url& url) const
   {
-    auto url = request.GetUrl();
     const auto& path = url.GetPath();
     const auto& servicePath = m_serviceUrl.GetPath();
     size_t containerStart = 0;
@@ -56,8 +55,8 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     return containerUrl.GetAbsoluteUrl();
   }
 
-  std::shared_ptr<TokenCredentialSessionProvider::CacheEntry>
-  TokenCredentialSessionProvider::GetCacheEntry(const std::string& containerUrl)
+  std::shared_ptr<TokenCredentialSessionCache::CacheEntry>
+  TokenCredentialSessionCache::GetCacheEntry(const std::string& containerUrl)
   {
     std::lock_guard<std::mutex> lock(m_cacheMutex);
     auto& entry = m_cache[containerUrl];
@@ -68,7 +67,7 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     return entry;
   }
 
-  SessionTokenInfo TokenCredentialSessionProvider::CreateSession(
+  SessionTokenInfo TokenCredentialSessionCache::CreateSession(
       const std::string& containerUrl,
       const Azure::Core::Context& context)
   {
@@ -143,7 +142,7 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     return session;
   }
 
-  TokenCredentialSessionProvider::TokenCredentialSessionProvider(
+  TokenCredentialSessionCache::TokenCredentialSessionCache(
       const std::string& serviceUrl,
       std::shared_ptr<const Azure::Core::Credentials::TokenCredential> credential,
       const BlobClientOptions& options)
@@ -178,79 +177,72 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
         _internal::BuildHttpPipelinePolicies(options, std::move(pipelineOptions)));
   }
 
-  bool TokenCredentialSessionProvider::IsRequestEligible(
-      const Azure::Core::Http::Request& request) const
-  {
-    auto requestHost = request.GetUrl().GetHost();
-    const auto headers = request.GetHeaders();
-    const auto hostHeader = headers.find("Host");
-    if (hostHeader != headers.end())
-    {
-      requestHost
-          = Azure::Core::Url(request.GetUrl().GetScheme() + "://" + hostHeader->second).GetHost();
-    }
-    if (requestHost != m_serviceUrl.GetHost())
-    {
-      return false;
-    }
-    if (request.GetMethod() != Azure::Core::Http::HttpMethod::Get)
-    {
-      return false;
-    }
-    const auto query = request.GetUrl().GetQueryParameters();
-    if (query.count("comp") != 0 || query.count("restype") != 0)
-    {
-      return false;
-    }
-    if (request.GetHeaders().count("x-ms-structured-body") != 0)
-    {
-      return false;
-    }
-    const auto containerUrl = GetContainerUrl(request);
-    return !containerUrl.empty()
-        && request.GetUrl().GetPath().size() > Azure::Core::Url(containerUrl).GetPath().size();
-  }
-
-  Azure::Nullable<SessionTokenInfo> TokenCredentialSessionProvider::GetSession(
-      const Azure::Core::Http::Request& request,
+  Azure::Nullable<SessionTokenInfo> TokenCredentialSessionCache::GetSession(
+      const SessionContext& sessionContext,
       const Azure::Core::Context& context)
   {
-    const auto containerUrl = GetContainerUrl(request);
+    const auto containerUrl = GetContainerUrl(sessionContext.Url);
     if (containerUrl.empty())
     {
       return {};
     }
+    // One cache entry per container, shared by every caller using this cache.
     auto entry = GetCacheEntry(containerUrl);
+    // Released automatically on every return or throw, including after CreateSession fails.
+    std::unique_lock<std::timed_mutex> sessionCreationLock(
+        entry->SessionCreationMutex, std::defer_lock);
     auto now = Azure::DateTime::clock::now();
+    // Recheck cached state after each wait. Another caller may have created a session or failed.
+    while (true)
     {
-      std::lock_guard<std::mutex> lock(entry->Mutex);
-      if (entry->Current.HasValue()
-          && now < entry->Current.Value().ExpiresOn - SessionRefreshLeadTime)
+      // Before claiming creation, so a cancelled caller can't start the suppression window.
+      context.ThrowIfCancelled();
       {
-        return entry->Current;
-      }
-      if (entry->CooldownUntil > now)
-      {
+        std::lock_guard<std::mutex> lock(entry->Mutex);
+        now = Azure::DateTime::clock::now();
+        // Use the cached session if it isn't close to expiring.
+        if (entry->Current.HasValue()
+            && now < entry->Current.Value().ExpiresOn - SessionRefreshLeadTime)
+        {
+          return entry->Current;
+        }
+        // Creation is paused after a soft failure; use an unexpired cached session or bearer.
+        if (entry->CooldownUntil > now)
+        {
+          if (entry->Current.HasValue() && now < entry->Current.Value().ExpiresOn)
+          {
+            return entry->Current;
+          }
+          return {};
+        }
+        // Only try_lock while holding entry->Mutex. The wait below may already own the lock.
+        if (sessionCreationLock.owns_lock() || sessionCreationLock.try_lock())
+        {
+          // A recent attempt left no fresh session; wait out suppression instead of retrying.
+          if (entry->LastRefreshStarted + SessionRefreshSuppression > now)
+          {
+            if (entry->Current.HasValue() && now < entry->Current.Value().ExpiresOn)
+            {
+              return entry->Current;
+            }
+            return {};
+          }
+          entry->LastRefreshStarted = now;
+          break;
+        }
         if (entry->Current.HasValue() && now < entry->Current.Value().ExpiresOn)
         {
           return entry->Current;
         }
-        return {};
       }
-      if (entry->LastRefreshStarted + SessionRefreshSuppression > now)
-      {
-        if (entry->Current.HasValue() && now < entry->Current.Value().ExpiresOn)
-        {
-          return entry->Current;
-        }
-        return {};
-      }
-      entry->LastRefreshStarted = now;
+      // Bounded wait outside entry->Mutex so the cancellation check above runs every interval.
+      static_cast<void>(sessionCreationLock.try_lock_for(SessionCreationWaitInterval));
     }
 
     try
     {
       auto session = CreateSession(containerUrl, context);
+      // Cache the new session unless a longer-lived one is already stored.
       std::lock_guard<std::mutex> lock(entry->Mutex);
       if (!entry->Current.HasValue() || entry->Current.Value().ExpiresOn < session.ExpiresOn)
       {
@@ -260,6 +252,7 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     }
     catch (const StorageException& e)
     {
+      // Only 5xx, 403, and FeatureNotEnabled start a cooldown; other errors are rethrown.
       const auto statusCode = static_cast<int>(e.StatusCode);
       const bool softFailure = statusCode >= 500 || statusCode == 403
           || (statusCode == 400 && e.ErrorCode == "FeatureNotEnabled");
@@ -285,6 +278,7 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     }
     catch (const std::exception&)
     {
+      // Pause creation for the cooldown period and fall back to the cached session or bearer.
       now = Azure::DateTime::clock::now();
       std::lock_guard<std::mutex> lock(entry->Mutex);
       if (entry->Current.HasValue() && now < entry->Current.Value().ExpiresOn)
@@ -295,16 +289,25 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
     }
   }
 
-  void TokenCredentialSessionProvider::InvalidateSession(
-      const Azure::Core::Http::Request& request,
+  void TokenCredentialSessionCache::InvalidateSession(
+      const SessionContext& sessionContext,
       const SessionTokenInfo& session)
   {
-    const auto containerUrl = GetContainerUrl(request);
+    const auto containerUrl = GetContainerUrl(sessionContext.Url);
     if (containerUrl.empty())
     {
       return;
     }
-    auto entry = GetCacheEntry(containerUrl);
+    std::shared_ptr<CacheEntry> entry;
+    {
+      std::lock_guard<std::mutex> lock(m_cacheMutex);
+      const auto it = m_cache.find(containerUrl);
+      if (it == m_cache.end())
+      {
+        return;
+      }
+      entry = it->second;
+    }
     std::lock_guard<std::mutex> lock(entry->Mutex);
     if (entry->Current.HasValue() && entry->Current.Value().Token == session.Token)
     {

@@ -1,19 +1,23 @@
 # Release History
 
-## 12.18.0-beta.1 (Unreleased)
+## 12.18.0-beta.2 (Unreleased)
+
+### Features Added
+
+### Breaking Changes
+
+### Bugs Fixed
+
+### Other Changes
+
+## 12.18.0-beta.1 (2026-11-06)
 
 ### Features Added
 
 - Added support for persisted session authentication for eligible file download requests.
-- Added `DataLakeFileClient::GetLayout` and related options and response types for retrieving
-  locality endpoints, byte ranges, and file properties. Ranges are exposed directly through
-  `Models::FileLayoutInfo::Ranges` as a vector of `Models::FileLayoutRange`.
-- Added `DownloadFileOptions::LayoutEndpoint` for one-shot download routing and
-  `DownloadFileToOptions::LayoutAwareRouting` (`Auto`, `Disabled`, `Enabled`; default `Disabled`) for
+- Added `DownloadFileToOptions::LayoutAwareRouting` (`Auto`, `Disabled`, `Enabled`; default `Disabled`) for
   managed downloads.
 - Added the `Models::DownloadHint` alias and `Models::DownloadFileDetails::DownloadHint`.
-
-### Breaking Changes
 
 ### Bugs Fixed
 

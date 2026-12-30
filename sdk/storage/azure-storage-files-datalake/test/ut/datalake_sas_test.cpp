@@ -847,9 +847,10 @@ namespace Azure { namespace Storage { namespace Test {
       auto signature = Azure::Core::Url::Decode(
           Azure::Core::Url(blobUrl + sasToken).GetQueryParameters().find("sig")->second);
       auto stringToSign = datalakeSasBuilder.GenerateSasStringToSign(*keyCredential);
-      auto signatureFromStringToSign = Azure::Core::Convert::Base64Encode(_internal::HmacSha256(
-          std::vector<uint8_t>(stringToSign.begin(), stringToSign.end()),
-          Azure::Core::Convert::Base64Decode(accountKey)));
+      auto signatureFromStringToSign = Azure::Core::Convert::Base64Encode(
+          _internal::HmacSha256(
+              std::vector<uint8_t>(stringToSign.begin(), stringToSign.end()),
+              Azure::Core::Convert::Base64Decode(accountKey)));
       EXPECT_EQ(signature, signatureFromStringToSign);
     }
 
@@ -878,9 +879,10 @@ namespace Azure { namespace Storage { namespace Test {
           Azure::Core::Url(blobUrl + sasToken).GetQueryParameters().find("sig")->second);
       auto stringToSign
           = datalakeSasBuilder.GenerateSasStringToSign(userDelegationKey, accountName);
-      auto signatureFromStringToSign = Azure::Core::Convert::Base64Encode(_internal::HmacSha256(
-          std::vector<uint8_t>(stringToSign.begin(), stringToSign.end()),
-          Azure::Core::Convert::Base64Decode(accountKey)));
+      auto signatureFromStringToSign = Azure::Core::Convert::Base64Encode(
+          _internal::HmacSha256(
+              std::vector<uint8_t>(stringToSign.begin(), stringToSign.end()),
+              Azure::Core::Convert::Base64Decode(accountKey)));
       EXPECT_EQ(signature, signatureFromStringToSign);
     }
   }
@@ -960,38 +962,59 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_THROW(fileClient2.GetProperties(), StorageException);
   }
 
-  TEST_F(DataLakeSasTest, DISABLED_PrincipalBoundDelegationSas_CrossTenant)
+  TEST_F(StorageTest, DataLakePrincipalBoundDelegationSas_CrossTenant_PLAYBACKONLY_)
   {
+    if (!m_testContext.IsPlaybackMode())
+    {
+      GTEST_SKIP() << "Synthetic responses are playback-only.";
+    }
     auto sasStartsOn = std::chrono::system_clock::now() - std::chrono::minutes(5);
     auto sasExpiresOn = std::chrono::system_clock::now() + std::chrono::minutes(60);
 
-    auto keyCredential = _internal::ParseConnectionString(AdlsGen2ConnectionString()).KeyCredential;
-    auto accountName = keyCredential->AccountName;
-
-    Azure::Identity::ClientSecretCredentialOptions credentialOptions;
+    const std::string accountName = "account";
+    auto credentialOptions
+        = InitStorageClientOptions<Azure::Identity::ClientSecretCredentialOptions>();
+    ASSERT_FALSE(m_testProxy->GetRecordingId().empty());
     credentialOptions.AdditionallyAllowedTenants = {"*"};
     auto endUserCredential = std::make_shared<Azure::Identity::ClientSecretCredential>(
-        GetEnv("AZURE_TENANT_ID_CROSS_TENANT"),
-        GetEnv("AZURE_CLIENT_ID_CROSS_TENANT"),
-        GetEnv("AZURE_CLIENT_SECRET_CROSS_TENANT"));
-    auto delegatedUserObjectId = getObjectIdFromTokenCredential(endUserCredential);
+        "11111111-1111-1111-1111-111111111111",
+        "synthetic-client",
+        "synthetic-secret",
+        credentialOptions);
+    const std::string delegatedUserObjectId = "33333333-3333-3333-3333-333333333333";
 
     Files::DataLake::GetUserDelegationKeyOptions options;
-    options.DelegatedUserTid = "4ab3a968-f1ae-47a6-b82c-f654612122a9";
+    options.DelegatedUserTid = "11111111-1111-1111-1111-111111111111";
+    const std::vector<std::string> tenants
+        = {"11111111-1111-1111-1111-111111111111", "00000000-0000-0000-0000-000000000000"};
+    size_t delegationRequests = 0;
+    auto serviceOptions = InitStorageClientOptions<Files::DataLake::DataLakeClientOptions>();
+    serviceOptions.PerRetryPolicies.push_back(
+        std::make_unique<PeekHttpRequestPolicy>([&](Core::Http::Request& request) {
+          auto stream = request.GetBodyStream();
+          ASSERT_NE(stream, nullptr);
+          auto body = stream->ReadToEnd();
+          stream->Rewind();
+          ASSERT_LT(delegationRequests, tenants.size());
+          EXPECT_NE(
+              std::string(body.begin(), body.end())
+                  .find(
+                      "<DelegatedUserTid>" + tenants[delegationRequests++] + "</DelegatedUserTid>"),
+              std::string::npos);
+        }));
+    Files::DataLake::DataLakeServiceClient serviceClient(
+        "https://account.dfs.core.windows.net", GetTestCredential(), serviceOptions);
     Files::DataLake::Models::UserDelegationKey userDelegationKey
-        = GetDataLakeServiceClientOAuth().GetUserDelegationKey(sasExpiresOn, options).Value;
+        = serviceClient.GetUserDelegationKey(sasExpiresOn, options).Value;
 
-    std::string fileName = RandomString();
-
-    auto dataLakeFileSystemClient = *m_fileSystemClient;
-    auto dataLakeFileClient = dataLakeFileSystemClient.GetFileClient(fileName);
-    dataLakeFileClient.Create();
+    const std::string fileName = "file";
+    const Core::Url fileUrl("https://account.dfs.core.windows.net/filesystem/file");
 
     Sas::DataLakeSasBuilder fileSasBuilder;
     fileSasBuilder.Protocol = Sas::SasProtocol::HttpsAndHttp;
     fileSasBuilder.StartsOn = sasStartsOn;
     fileSasBuilder.ExpiresOn = sasExpiresOn;
-    fileSasBuilder.FileSystemName = m_fileSystemName;
+    fileSasBuilder.FileSystemName = "filesystem";
     fileSasBuilder.Path = fileName;
     fileSasBuilder.Resource = Sas::DataLakeSasResource::File;
     fileSasBuilder.DelegatedUserObjectId = delegatedUserObjectId;
@@ -1000,21 +1023,29 @@ namespace Azure { namespace Storage { namespace Test {
     auto sasToken = fileSasBuilder.GenerateSasToken(userDelegationKey, accountName);
 
     Files::DataLake::DataLakeFileClient fileClient1(
-        AppendQueryParameters(Azure::Core::Url(dataLakeFileClient.GetUrl()), sasToken),
+        AppendQueryParameters(fileUrl, sasToken),
         endUserCredential,
         InitStorageClientOptions<Files::DataLake::DataLakeClientOptions>());
     EXPECT_NO_THROW(fileClient1.GetProperties());
 
     options.DelegatedUserTid = "00000000-0000-0000-0000-000000000000";
-    userDelegationKey
-        = GetDataLakeServiceClientOAuth().GetUserDelegationKey(sasExpiresOn, options).Value;
+    userDelegationKey = serviceClient.GetUserDelegationKey(sasExpiresOn, options).Value;
 
     sasToken = fileSasBuilder.GenerateSasToken(userDelegationKey, accountName);
     Files::DataLake::DataLakeFileClient fileClient2(
-        AppendQueryParameters(Azure::Core::Url(dataLakeFileClient.GetUrl()), sasToken),
+        AppendQueryParameters(fileUrl, sasToken),
         endUserCredential,
         InitStorageClientOptions<Files::DataLake::DataLakeClientOptions>());
-    EXPECT_THROW(fileClient2.GetProperties(), StorageException);
+    try
+    {
+      fileClient2.GetProperties();
+      FAIL() << "Expected authorization failure.";
+    }
+    catch (StorageException const& exception)
+    {
+      EXPECT_EQ(exception.ErrorCode, "AuthorizationPermissionMismatch");
+    }
+    EXPECT_EQ(delegationRequests, tenants.size());
   }
 
   TEST_F(DataLakeSasTest, DynamicSas_LIVEONLY_)
@@ -1091,5 +1122,107 @@ namespace Azure { namespace Storage { namespace Test {
         AppendQueryParameters(Azure::Core::Url(dataLakeFileClient.GetUrl()), sasToken),
         InitStorageClientOptions<Files::DataLake::DataLakeClientOptions>());
     EXPECT_THROW(fileClient2.Download(downloadOptions), StorageException);
+  }
+
+  TEST(DataLakeSasBuilderTest, SharedKey_RequestHeadersThrows)
+  {
+    const StorageSharedKeyCredential credential(
+        "account", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
+    Sas::DataLakeSasBuilder sasBuilder;
+    sasBuilder.Protocol = Sas::SasProtocol::HttpsOnly;
+    sasBuilder.ExpiresOn = Azure::DateTime(2026, 1, 1, 11, 0, 0);
+    sasBuilder.FileSystemName = "filesystem";
+    sasBuilder.Path = "path";
+    sasBuilder.Resource = Sas::DataLakeSasResource::File;
+    sasBuilder.SetPermissions(Sas::DataLakeSasPermissions::Read);
+    sasBuilder.RequestHeaders["foo"] = "bar";
+
+    EXPECT_THROW(sasBuilder.GenerateSasToken(credential), std::invalid_argument);
+    EXPECT_THROW(sasBuilder.GenerateSasStringToSign(credential), std::invalid_argument);
+  }
+
+  TEST(DataLakeSasBuilderTest, SharedKey_RequestQueryParametersThrows)
+  {
+    const StorageSharedKeyCredential credential(
+        "account", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
+    Sas::DataLakeSasBuilder sasBuilder;
+    sasBuilder.Protocol = Sas::SasProtocol::HttpsOnly;
+    sasBuilder.ExpiresOn = Azure::DateTime(2026, 1, 1, 11, 0, 0);
+    sasBuilder.FileSystemName = "filesystem";
+    sasBuilder.Path = "path";
+    sasBuilder.Resource = Sas::DataLakeSasResource::File;
+    sasBuilder.SetPermissions(Sas::DataLakeSasPermissions::Read);
+    sasBuilder.RequestQueryParameters["hello"] = "world";
+
+    EXPECT_THROW(sasBuilder.GenerateSasToken(credential), std::invalid_argument);
+    EXPECT_THROW(sasBuilder.GenerateSasStringToSign(credential), std::invalid_argument);
+  }
+
+  TEST(DataLakeSasBuilderTest, SharedKey_EmptyRequestHeadersAndQueryParametersSucceed)
+  {
+    const StorageSharedKeyCredential credential(
+        "account", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
+    Sas::DataLakeSasBuilder baselineBuilder;
+    baselineBuilder.Protocol = Sas::SasProtocol::HttpsOnly;
+    baselineBuilder.ExpiresOn = Azure::DateTime(2026, 1, 1, 11, 0, 0);
+    baselineBuilder.FileSystemName = "filesystem";
+    baselineBuilder.Path = "path";
+    baselineBuilder.Resource = Sas::DataLakeSasResource::File;
+    baselineBuilder.SetPermissions(Sas::DataLakeSasPermissions::Read);
+
+    Sas::DataLakeSasBuilder emptyBuilder = baselineBuilder;
+    emptyBuilder.RequestHeaders = {};
+    emptyBuilder.RequestQueryParameters = {};
+
+    EXPECT_EQ(
+        baselineBuilder.GenerateSasStringToSign(credential),
+        emptyBuilder.GenerateSasStringToSign(credential));
+    EXPECT_EQ(
+        baselineBuilder.GenerateSasToken(credential), emptyBuilder.GenerateSasToken(credential));
+  }
+
+  TEST(DataLakeSasBuilderTest, NewlineInFieldsThrows)
+  {
+    const std::string accountKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+    const StorageSharedKeyCredential credential("account", accountKey);
+
+    Sas::DataLakeSasBuilder baseBuilder;
+    baseBuilder.Protocol = Sas::SasProtocol::HttpsOnly;
+    baseBuilder.ExpiresOn = Azure::DateTime(2026, 1, 1, 11, 0, 0);
+    baseBuilder.FileSystemName = "filesystem";
+    baseBuilder.Path = "path";
+    baseBuilder.Resource = Sas::DataLakeSasResource::File;
+    baseBuilder.SetPermissions(Sas::DataLakeSasPermissions::Read);
+
+    Files::DataLake::Models::UserDelegationKey baseKey;
+    baseKey.SignedObjectId = "oid";
+    baseKey.SignedTenantId = "tid";
+    baseKey.SignedStartsOn = Azure::DateTime(2026, 1, 1, 10, 0, 0);
+    baseKey.SignedExpiresOn = Azure::DateTime(2026, 1, 1, 12, 0, 0);
+    baseKey.SignedService = "b";
+    baseKey.SignedVersion = "2026-04-06";
+    baseKey.Value = accountKey;
+
+    EXPECT_NO_THROW(baseBuilder.GenerateSasToken(credential));
+    EXPECT_NO_THROW(baseBuilder.GenerateSasToken(baseKey, "account"));
+
+    {
+      auto builder = baseBuilder;
+      builder.Path = "path\n";
+      EXPECT_THROW(builder.GenerateSasToken(credential), std::invalid_argument);
+      EXPECT_THROW(builder.GenerateSasStringToSign(credential), std::invalid_argument);
+    }
+    {
+      auto builder = baseBuilder;
+      builder.CorrelationId = "id\n";
+      EXPECT_THROW(builder.GenerateSasToken(baseKey, "account"), std::invalid_argument);
+      EXPECT_THROW(builder.GenerateSasStringToSign(baseKey, "account"), std::invalid_argument);
+    }
+    {
+      auto builder = baseBuilder;
+      builder.RequestHeaders["key"] = "value\n";
+      EXPECT_THROW(builder.GenerateSasToken(baseKey, "account"), std::invalid_argument);
+      EXPECT_THROW(builder.GenerateSasStringToSign(baseKey, "account"), std::invalid_argument);
+    }
   }
 }}} // namespace Azure::Storage::Test

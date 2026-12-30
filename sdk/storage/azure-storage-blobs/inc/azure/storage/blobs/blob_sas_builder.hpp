@@ -284,13 +284,14 @@ namespace Azure { namespace Storage { namespace Sas {
 
     /**
      * @brief Optional. Custom Request Headers to include in the SAS. Any usage of the SAS must
-     * include these headers and values in the request.
+     * include these headers and values in the request. Only supported for User Delegation SAS.
      */
     std::map<std::string, std::string> RequestHeaders;
 
     /**
      * @brief Optional. Custom Request Query Parameters to include in the SAS. Any usage of the SAS
-     * must include these query parameters and values in the request.
+     * must include these query parameters and values in the request. Only supported for User
+     * Delegation SAS.
      */
     std::map<std::string, std::string> RequestQueryParameters;
 
