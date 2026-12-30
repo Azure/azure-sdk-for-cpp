@@ -1,5 +1,5 @@
 # cSpell:ignore vsts
-# cSpell:ignore parseazuresdkcpp sbom
+# cSpell:ignore sbom
 
 parameters:
   - name: Artifacts
@@ -89,9 +89,11 @@ jobs:
         image: $(WINDOWSVMIMAGE)
         os: windows
       variables:
-        apiviewParserVersion: "20261009.3"
-        VCPKG_DEFAULT_TRIPLET: 'x64-windows-static'
-        Package.EnableSBOMSigning: true
+        - template: /eng/common/pipelines/templates/variables/api-review-break-glass.yml
+        - name: VCPKG_DEFAULT_TRIPLET
+          value: 'x64-windows-static'
+        - name: Package.EnableSBOMSigning
+          value: true
       steps:
         - template: /eng/common/pipelines/templates/steps/create-authenticated-npmrc.yml
         - template: /eng/common/pipelines/templates/steps/set-default-branch.yml
@@ -160,11 +162,9 @@ jobs:
         - pwsh: npm install -g moxygen
           displayName: Install Moxygen to generate markdown for learn.microsoft.com
 
-        - pwsh: |
-            Write-Host "Using apiview parser version ${{ variables.apiviewParserVersion }}"
-            azcopy copy "https://azuresdkartifacts.blob.core.windows.net/azure-sdk-for-cpp/parseazuresdkcpp/${{ variables.apiviewParserVersion }}/RelWithDebInfo/ParseAzureSdkCpp.exe" "$(System.DefaultWorkingDirectory)/parser/ParseAzureSdkCpp.exe"
-            azcopy copy "https://azuresdkartifacts.blob.core.windows.net/azure-sdk-for-cpp/parseazuresdkcpp/${{ variables.apiviewParserVersion }}/RelWithDebInfo/ParseAzureSdkCpp.pdb" "$(System.DefaultWorkingDirectory)/parser/ParseAzureSdkCpp.pdb"
-          displayName: Download ApiView Parser.
+        - template: /eng/pipelines/templates/steps/download-apiview-parser.yml
+          parameters:
+            OutputDirectory: $(System.DefaultWorkingDirectory)/parser
 
         - task: Powershell@2
           inputs:
@@ -187,6 +187,32 @@ jobs:
             pwsh: true
             workingDirectory: $(Pipeline.Workspace)
           displayName: Dump Package properties
+
+        # API Review Hub approval checks in the release stage read ApiHash from these package-info files.
+        - pwsh: |
+            $ErrorActionPreference = 'Stop'
+            foreach ($artifact in ($env:ARTIFACTS | ConvertFrom-Json)) {
+              $outputDirectory = Join-Path $env:AGENT_TEMPDIRECTORY 'apireview' $artifact.Name
+              ./eng/scripts/Export-API.ps1 `
+                -PackageName $artifact.Name `
+                -OutputDir $outputDirectory `
+                -ParserPath $env:PARSER_PATH `
+                -ParserVersion $env:PARSER_VERSION
+              $apiHash = ./eng/scripts/Get-ApiHash.ps1 -Path (Join-Path $outputDirectory 'api.md')
+
+              $packageInfoPath = Join-Path $env:PACKAGE_INFO_DIRECTORY "$($artifact.Name).json"
+              $packageInfo = Get-Content -LiteralPath $packageInfoPath -Raw | ConvertFrom-Json
+              $packageInfo | Add-Member -NotePropertyName ApiHash -NotePropertyValue $apiHash -Force
+              $packageInfo | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $packageInfoPath
+              Write-Host "Set ApiHash for $($artifact.Name) to $apiHash"
+            }
+          displayName: Add API hash to package properties
+          workingDirectory: $(Build.SourcesDirectory)
+          env:
+            ARTIFACTS: ${{ convertToJson(parameters.Artifacts) }}
+            PARSER_PATH: $(System.DefaultWorkingDirectory)/parser/ParseAzureSdkCpp.exe
+            PARSER_VERSION: $(ApiViewParserVersion)
+            PACKAGE_INFO_DIRECTORY: $(Build.ArtifactStagingDirectory)/packages/PackageInfo
 
         # Generate package spec JSON files for tagging the repo
         - ${{ each artifact in parameters.Artifacts }}:
@@ -327,7 +353,8 @@ jobs:
             ArtifactName: PackageInfo
 
         - ${{ if not(parameters.PublishToVcpkgPartnerFeed) }}:
-          - template: /eng/common/pipelines/templates/steps/create-apireview.yml
+          # Release approval is checked by the API Review Hub gate in the release stage.
+          - template: /eng/common/pipelines/templates/steps/create-apiview-revision.yml
             parameters:
               ArtifactPath: $(Build.ArtifactStagingDirectory)/packages
               Artifacts: ${{ parameters.Artifacts }}

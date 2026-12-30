@@ -204,6 +204,12 @@ Public API changes require:
 4. Sample code demonstrating usage
 5. API review approval (tracked externally)
 
+API Review Hub approvers are listed in `.github/ARCHITECTS`. Its pipeline uses `eng/pipelines/templates/jobs/apireview-hub-*-cpp.yml`, which run `eng/scripts/Export-API.ps1` to generate `api.md` and `api.metadata.yml` (with `apiHash` from `eng/scripts/Get-ApiHash.ps1`). To generate them locally on Windows:
+
+```powershell
+./eng/scripts/Export-API.ps1 -PackageName azure-core -OutputDir ./out/azure-core -ParserPath <path>/ParseAzureSdkCpp.exe
+```
+
 **Agent Guidance**: Flag API changes for human review. Include APIView links when available.
 
 ### 3. Test Matrix
